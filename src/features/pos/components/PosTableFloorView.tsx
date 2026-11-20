@@ -54,7 +54,10 @@ export function PosTableFloorView({
   }, [tables])
 
   const mergeMutation = useMutation({
-    mutationFn: () => tablesApi.merge(mergeSourceId, mergeTargetId),
+    mutationFn: () => tablesApi.merge({
+      sourceTableIds: [mergeSourceId],
+      targetTableId: mergeTargetId,
+    }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tables'] })
       toast.success('Tables merged')
@@ -64,7 +67,7 @@ export function PosTableFloorView({
   })
 
   const transferMutation = useMutation({
-    mutationFn: () => tablesApi.transfer(transferSourceId, transferTargetId),
+    mutationFn: () => tablesApi.transfer(transferSourceId, { targetTableId: transferTargetId }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tables'] })
       toast.success('Order transferred')

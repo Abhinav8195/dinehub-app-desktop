@@ -1,15 +1,12 @@
 import packageJson from '../../package.json'
-import logoMark from '../../public/logo-mark.png'
-import logoFull from '../../public/logo.png'
 
 export const BRAND = {
   name: 'DiningHub',
   tagline: 'Restaurant POS & ERP',
   version: packageJson.version,
-  // Import the images so Vite includes them in the renderer bundle. This keeps
-  // the URLs valid when the packaged app is loaded from an ASAR via file://.
-  logo: logoMark,
-  logoFull,
+  // Public assets are served from the app root in both Vite and Electron.
+  logo: './logo-mark.png',
+  logoFull: './logo.png',
   logoAlt: 'DiningHub logo',
   colors: {
     primary: '#FFC107',

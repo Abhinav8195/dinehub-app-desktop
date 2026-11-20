@@ -312,11 +312,10 @@ async function uploadMenuImageWeb(
 }
 
 export function installBrowserBridge() {
-  // Electron must use the real preload IPC bridge. Falling back to renderer `fetch`
-  // from a packaged `file://` page hits CORS and surfaces as "Failed to fetch" on login.
-  const isElectron =
-    typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent)
-  if (isElectron || window.electronAPI) return
+  // Prefer the real preload IPC bridge when it already exists.
+  // Do NOT skip just because the UA contains "Electron" — Cursor's browser and a
+  // broken preload both look like Electron and would otherwise leave a blank window.
+  if (window.electronAPI) return
 
   const noopUnsubscribe = () => () => {}
   ;(window as any).electronAPI = {
