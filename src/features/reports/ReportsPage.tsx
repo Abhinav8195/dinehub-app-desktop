@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSelector } from 'react-redux'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import type { RootState } from '@/store'
 import {
   BarChart3, Download, FileText, Printer, RefreshCw, Search, TrendingUp,
 } from 'lucide-react'
@@ -49,6 +51,7 @@ async function fetchOrdersForPeriod(
   period: DatePreset,
   fromDate: string,
   toDate: string,
+  branchId?: string,
   signal?: AbortSignal,
 ): Promise<PosOrder[]> {
   const range = getDateRange(period, new Date(), fromDate, toDate)
@@ -62,6 +65,7 @@ async function fetchOrdersForPeriod(
       to: range.to,
       fromDate: period === 'custom' ? fromDate || undefined : undefined,
       toDate: period === 'custom' ? toDate || undefined : undefined,
+      branchId,
       limit: 100,
       page,
       sortBy: 'createdAt',
@@ -118,9 +122,10 @@ export default function ReportsPage() {
     return period
   }, [period, fromDate, toDate, range])
 
+  const selectedBranchId = useSelector((state: RootState) => state.app.selectedBranchId)
   const ordersQuery = useQuery({
-    queryKey: ['reports', 'orders', period, fromDate, toDate],
-    queryFn: ({ signal }) => fetchOrdersForPeriod(period, fromDate, toDate, signal),
+    queryKey: ['reports', 'orders', period, fromDate, toDate, selectedBranchId],
+    queryFn: ({ signal }) => fetchOrdersForPeriod(period, fromDate, toDate, selectedBranchId || undefined, signal),
     enabled: period !== 'custom' || Boolean(fromDate && toDate),
     staleTime: 30_000,
   })

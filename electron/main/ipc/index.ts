@@ -100,7 +100,8 @@ export function registerIpcHandlers(): void {
       return { ok: false, error: { statusCode: failure.statusCode ?? 0, message: failure.message ?? 'Image upload failed', errors: failure.errors } }
     }
   })
-  ipcMain.handle('realtime:connect', () => connectRealtime())
+  ipcMain.handle('realtime:connect', (_, params?: { tenantId?: string; branchId?: string }) =>
+    connectRealtime(params?.tenantId, params?.branchId))
   ipcMain.handle('realtime:disconnect', () => disconnectRealtime())
 
   ipcMain.handle('window:minimize', () => getMainWindow()?.minimize())

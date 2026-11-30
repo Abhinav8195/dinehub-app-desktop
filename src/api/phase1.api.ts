@@ -39,7 +39,7 @@ export const rolesApi = {
 }
 
 export const reservationsApi = {
-  list: () => list('/reservations'),
+  list: (branchId?: string) => list('/reservations', branchId ? { branch_id: branchId } : undefined),
   get: (id: string) => get(`/reservations/${id}`),
   create: (body: Entity) => create('/reservations', body),
   update: (id: string, body: Entity) => update(`/reservations/${id}`, body),

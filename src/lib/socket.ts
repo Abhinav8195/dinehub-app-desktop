@@ -38,8 +38,14 @@ export function onSocketConnectionState(listener: (state: typeof connectionState
   return () => { stateListeners.delete(listener) }
 }
 
-export async function connectSocket(_tenantId?: string): Promise<RealtimeFacade> {
-  if (connectionState === 'connected') return facade
+export async function connectSocket(tenantId?: string, branchId?: string): Promise<RealtimeFacade> {
+  if (connectionState === 'connected') {
+    // The main process treats another connect call as a room-join request.
+    // Do not short-circuit here: changing the KDS branch otherwise leaves the
+    // socket subscribed to the previous branch until the app is restarted.
+    await window.electronAPI.realtime.connect({ tenantId, branchId })
+    return facade
+  }
   if (connectionState === 'connecting') {
     // Wait for existing connection attempt
     return new Promise((resolve) => {
@@ -50,7 +56,7 @@ export async function connectSocket(_tenantId?: string): Promise<RealtimeFacade>
         } else if (state === 'disconnected') {
           unsub()
           // Retry connection
-          connectSocket(_tenantId).then(resolve).catch(() => resolve(facade))
+          connectSocket(tenantId, branchId).then(resolve).catch(() => resolve(facade))
         }
       })
     })
@@ -79,7 +85,7 @@ export async function connectSocket(_tenantId?: string): Promise<RealtimeFacade>
   })
 
   try {
-    await window.electronAPI.realtime.connect()
+    await window.electronAPI.realtime.connect({ tenantId, branchId })
   } catch (error) {
     if (thisConnectionId === currentConnectionId) {
       setConnectionState('disconnected')

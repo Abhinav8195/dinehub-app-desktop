@@ -31,6 +31,9 @@ const initialState: AppState = {
   commandPaletteOpen: false
 }
 
+const SELECTED_BRANCH_KEY = 'dinehub:selected-branch'
+const THEME_KEY = 'dinehub:theme'
+
 const readStoredIds = (key: string, fallback: string[]) => {
   if (typeof window === 'undefined') return fallback
   try {
@@ -44,6 +47,19 @@ const readStoredIds = (key: string, fallback: string[]) => {
 initialState.favorites = readStoredIds(FAVORITES_KEY, initialState.favorites)
 initialState.pinnedMenus = readStoredIds(PINNED_KEY, initialState.pinnedMenus)
 initialState.recentPages = readStoredIds(RECENT_PAGES_KEY, initialState.recentPages)
+if (typeof window !== 'undefined') {
+  initialState.selectedBranchId = window.localStorage.getItem(SELECTED_BRANCH_KEY) ?? ''
+  initialState.darkMode = window.localStorage.getItem(THEME_KEY) === 'dark'
+}
+
+const storeTheme = (darkMode: boolean) => {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light')
+  } catch {
+    // Keep the choice for this session when storage is unavailable.
+  }
+}
 
 const storeIds = (key: string, ids: string[]) => {
   if (typeof window === 'undefined') return
@@ -60,10 +76,19 @@ const appSlice = createSlice({
   reducers: {
     toggleSidebar: (state) => { state.sidebarCollapsed = !state.sidebarCollapsed },
     setSidebarCollapsed: (state, action: PayloadAction<boolean>) => { state.sidebarCollapsed = action.payload },
-    toggleDarkMode: (state) => { state.darkMode = !state.darkMode },
-    setDarkMode: (state, action: PayloadAction<boolean>) => { state.darkMode = action.payload },
+    toggleDarkMode: (state) => {
+      state.darkMode = !state.darkMode
+      storeTheme(state.darkMode)
+    },
+    setDarkMode: (state, action: PayloadAction<boolean>) => {
+      state.darkMode = action.payload
+      storeTheme(action.payload)
+    },
     setRestaurant: (state, action: PayloadAction<string>) => { state.selectedRestaurantId = action.payload },
-    setBranch: (state, action: PayloadAction<string>) => { state.selectedBranchId = action.payload },
+    setBranch: (state, action: PayloadAction<string>) => {
+      state.selectedBranchId = action.payload
+      if (typeof window !== 'undefined') window.localStorage.setItem(SELECTED_BRANCH_KEY, action.payload)
+    },
     setLanguage: (state, action: PayloadAction<string>) => { state.language = action.payload },
     setOnlineStatus: (state, action: PayloadAction<boolean>) => { state.isOnline = action.payload },
     setPrinterConnected: (state, action: PayloadAction<boolean>) => { state.printerConnected = action.payload },

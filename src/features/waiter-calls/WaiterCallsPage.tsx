@@ -1,5 +1,7 @@
 import { useMemo } from 'react'
+import { useSelector } from 'react-redux'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { RootState } from '@/store'
 import { BellRing, CheckCircle2, Loader2, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -22,12 +24,16 @@ const waiterLabels: Partial<Record<WaiterRequest['type'], string>> = {
 
 export default function WaiterCallsPage() {
   const queryClient = useQueryClient()
+  const selectedBranchId = useSelector((state: RootState) => state.app.selectedBranchId)
   const { data: waiterResult, isLoading, isFetching, refetch } = useQuery({
-    queryKey: ['waiter-requests'],
-    queryFn: () => waiterRequestsApi.list(),
+    queryKey: ['waiter-requests', selectedBranchId],
+    queryFn: () => waiterRequestsApi.list({ branchId: selectedBranchId || undefined }),
     refetchInterval: 30_000,
   })
-  const { data: tables = [] } = useQuery({ queryKey: ['tables'], queryFn: tablesApi.list })
+  const { data: tables = [] } = useQuery({
+    queryKey: ['tables', selectedBranchId],
+    queryFn: () => tablesApi.list(selectedBranchId || undefined),
+  })
   const waiterRequests = waiterResult?.data ?? []
   const pendingCount = useMemo(
     () => waiterRequests.filter((request) => request.status === 'PENDING').length,

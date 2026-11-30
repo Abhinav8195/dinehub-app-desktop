@@ -40,17 +40,16 @@ try {
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // Soft-nav still refreshes when stale, but avoid hammering the API on every
-      // focus/remount (was causing HTTP 429 "Too many requests" on POS).
-      staleTime: 30_000,
-      gcTime: 5 * 60 * 1000,
+      // Longer cache + no remount refetch = snappier screen switches (POS still sets its own staleTime).
+      staleTime: 60_000,
+      gcTime: 10 * 60 * 1000,
       retry: (failureCount, error) => {
         const status = (error as { statusCode?: number } | null)?.statusCode
         if (status === 429 || status === 401 || status === 403) return false
         return failureCount < 1
       },
       networkMode: 'always',
-      refetchOnMount: true,
+      refetchOnMount: false,
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
     },
@@ -90,7 +89,8 @@ function AppBootstrap({ children }: { children: React.ReactNode }) {
   const [showSplash, setShowSplash] = useState(true)
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setShowSplash(false), 1200)
+    // Short branded splash — do not block the UI for a full second+.
+    const timer = window.setTimeout(() => setShowSplash(false), 350)
     return () => window.clearTimeout(timer)
   }, [])
 

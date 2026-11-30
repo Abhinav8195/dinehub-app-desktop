@@ -83,6 +83,7 @@ export interface CreateTableRequest {
   floor: string
   capacity?: number
   status?: 'AVAILABLE' | 'OCCUPIED' | 'RESERVED' | 'CLEANING'
+  branchId?: string
 }
 
 export interface OrderItemRequest {
@@ -98,6 +99,7 @@ export interface OrderItemRequest {
 
 export interface CreateOrderRequest {
   type: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY' | 'ONLINE'
+  branchId?: string
   items: OrderItemRequest[]
   customerId?: string
   firstName?: string

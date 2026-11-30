@@ -107,3 +107,16 @@
     background: linear-gradient(135deg, #FFF8E1 0%, #FFFFFF 50%, #FFF8E1 100%);
   }
 }
+
+/* Hardcoded light surfaces still follow the saved theme. */
+html.dark .bg-white:not(.theme-fixed-light) {
+  background-color: hsl(var(--card)) !important;
+}
+
+html.dark .bg-neutral-50 {
+  background-color: hsl(var(--muted)) !important;
+}
+
+html.dark .border-neutral-200 {
+  border-color: hsl(var(--border)) !important;
+}

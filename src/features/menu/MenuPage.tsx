@@ -66,7 +66,8 @@ function apiVariantErrors(error: unknown): VariantErrors {
     if (!match) return
     const key = match[2] as 'name' | 'price' | 'discountedPrice'
     if (!['name', 'price', 'discountedPrice'].includes(key)) return
-    result[Number(match[1])] = { ...result[Number(match[1])], [key]: messages.join(', ') }
+    const text = Array.isArray(messages) ? messages.map((item) => String(item)).join(', ') : String(messages)
+    result[Number(match[1])] = { ...result[Number(match[1])], [key]: text }
   })
   return result
 }

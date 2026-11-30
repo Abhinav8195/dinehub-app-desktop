@@ -1,5 +1,7 @@
 import { useMemo, useState, useEffect } from 'react'
+import { useSelector } from 'react-redux'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { RootState } from '@/store'
 import { motion } from 'framer-motion'
 import { Plus, QrCode, Users, Merge, ArrowRightLeft, Loader2, RefreshCw, Receipt } from 'lucide-react'
 import { toast } from 'sonner'
@@ -47,6 +49,7 @@ const defaultForm = (floor: string): TableForm => ({
 
 export default function TablesPage() {
   const queryClient = useQueryClient()
+  const selectedBranchId = useSelector((state: RootState) => state.app.selectedBranchId)
   const [floor, setFloor] = useState('')
   const [dialogOpen, setDialogOpen] = useState(false)
   const [detailOpen, setDetailOpen] = useState(false)
@@ -60,8 +63,8 @@ export default function TablesPage() {
   const [transferTargetId, setTransferTargetId] = useState('')
 
   const { data: tables = [], isLoading, isError, error, refetch, isFetching } = useQuery({
-    queryKey: ['tables'],
-    queryFn: () => withOfflineCache('tables', () => tablesApi.list()),
+    queryKey: ['tables', selectedBranchId],
+    queryFn: () => withOfflineCache(`tables:${selectedBranchId || 'all'}`, () => tablesApi.list(selectedBranchId || undefined)),
     staleTime: 30_000,
     refetchInterval: 30_000,
   })
@@ -92,6 +95,7 @@ export default function TablesPage() {
         floor: form.floor.trim(),
         capacity: Number(form.capacity),
         status: form.status.toUpperCase() as CreateTableRequest['status'],
+        branchId: selectedBranchId || undefined,
       }),
     onSuccess: (table) => {
       queryClient.invalidateQueries({ queryKey: ['tables'] })

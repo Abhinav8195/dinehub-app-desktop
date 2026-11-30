@@ -105,7 +105,10 @@ export const ordersApi = {
       // Older DiningHub deployments reject the new dashboard query parameters.
       // Fall back to the original endpoint shape; the screen applies the same
       // filters locally until server-side filtering is available.
-      const canFallback = Boolean(params && Object.values(params).some((value) => value !== undefined)) &&
+      // Never drop a branch filter: an older API must fail closed rather than
+      // return unscoped orders to a branch-specific screen.
+      const canFallback = !params?.branchId &&
+        Boolean(params && Object.values(params).some((value) => value !== undefined)) &&
         error instanceof ApiError && error.statusCode >= 400 && error.statusCode !== 401 && error.statusCode !== 403
       if (!canFallback || signal?.aborted) throw error
       return requestOrders(undefined, signal)

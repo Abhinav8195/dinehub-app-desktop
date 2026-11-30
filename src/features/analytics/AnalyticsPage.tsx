@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSelector } from 'react-redux'
 import { useQuery } from '@tanstack/react-query'
+import type { RootState } from '@/store'
 import { useNavigate } from 'react-router-dom'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts'
 import { BadgePercent, Ban, CircleDollarSign, Receipt, RefreshCw, RotateCcw, ShoppingBag, TrendingUp, UserPlus, Users } from 'lucide-react'
@@ -29,8 +31,14 @@ export default function AnalyticsPage() {
   const [period, setPeriod] = useState<DatePreset>('last7')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
-  // Default all branches — topbar branch must not hide QR / unmatched-branch sales
-  const [branchId, setBranchId] = useState('all')
+  const selectedBranchId = useSelector((state: RootState) => state.app.selectedBranchId)
+  const [branchId, setBranchId] = useState<string>(() => selectedBranchId || 'all')
+
+  useEffect(() => {
+    if (selectedBranchId) {
+      setBranchId(selectedBranchId)
+    }
+  }, [selectedBranchId])
   const range = useMemo(() => getDateRange(period, new Date(), fromDate, toDate), [period, fromDate, toDate])
   const prior = useMemo(() => previousRange(range.from, range.to), [range])
   const baseParams = { branchId: branchId === 'all' ? undefined : branchId, limit: 100, sortBy: 'createdAt', sortOrder: 'desc' as const }

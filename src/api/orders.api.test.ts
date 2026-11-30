@@ -32,4 +32,9 @@ describe('toBackendOrderParams', () => {
     expect(params.from_date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(params.to_date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
   })
+
+  it('preserves the selected branch in order list filters', () => {
+    expect(toBackendOrderParams({ branchId: '22222222-2222-4222-8222-222222222222' }).branch_id)
+      .toBe('22222222-2222-4222-8222-222222222222')
+  })
 })

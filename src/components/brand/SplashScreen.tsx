@@ -9,9 +9,9 @@ export function SplashScreen() {
       style={{ backgroundColor: BRAND.colors.background }}
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.9 }}
+        initial={{ opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.4 }}
+        transition={{ duration: 0.2 }}
         className="flex flex-col items-center"
       >
         <BrandLogo size="xl" orientation="vertical" subtitle={BRAND.tagline} />
@@ -20,10 +20,10 @@ export function SplashScreen() {
             className="h-full rounded-full bg-primary"
             initial={{ width: '0%' }}
             animate={{ width: '100%' }}
-            transition={{ duration: 1.2, ease: 'easeInOut' }}
+            transition={{ duration: 0.3, ease: 'easeOut' }}
           />
         </div>
-        <p className="mt-4 text-sm text-muted-foreground">Loading your workspace…</p>
+        <p className="mt-4 text-sm text-muted-foreground">Loading…</p>
       </motion.div>
     </div>
   )

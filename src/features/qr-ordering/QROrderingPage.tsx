@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
+import { useSelector } from 'react-redux'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { RootState } from '@/store'
 import { QRCodeCanvas } from 'qrcode.react'
 import {
   BellRing,
@@ -42,21 +44,22 @@ const waiterLabels: Record<WaiterRequest['type'], string> = {
 
 export default function QROrderingPage() {
   const queryClient = useQueryClient()
+  const selectedBranchId = useSelector((state: RootState) => state.app.selectedBranchId)
   const [label, setLabel] = useState('')
   const [tableId, setTableId] = useState('')
   const [preview, setPreview] = useState<{ title: string; url: string } | null>(null)
 
   const { data: tables = [] } = useQuery({
-    queryKey: ['tables'],
-    queryFn: () => tablesApi.list(),
+    queryKey: ['tables', selectedBranchId],
+    queryFn: () => tablesApi.list(selectedBranchId || undefined),
   })
   const { data: codes = [], isLoading: codesLoading } = useQuery({
-    queryKey: ['qr-codes'],
+    queryKey: ['qr-codes', selectedBranchId],
     queryFn: qrOrderingApi.list,
   })
   const { data: waiterResult, isLoading: waiterLoading } = useQuery({
-    queryKey: ['waiter-requests'],
-    queryFn: () => waiterRequestsApi.list(),
+    queryKey: ['waiter-requests', selectedBranchId],
+    queryFn: () => waiterRequestsApi.list({ branchId: selectedBranchId || undefined }),
     refetchInterval: 15_000,
   })
   const waiterRequests = waiterResult?.data ?? []
@@ -65,7 +68,11 @@ export default function QROrderingPage() {
   const refreshWaiters = () => queryClient.invalidateQueries({ queryKey: ['waiter-requests'] })
 
   const createQr = useMutation({
-    mutationFn: () => qrOrderingApi.create({ tableId, label: label.trim() || undefined }),
+    mutationFn: () => qrOrderingApi.create({
+      tableId,
+      label: label.trim() || undefined,
+      branchId: selectedBranchId || undefined,
+    }),
     onSuccess: async (record) => {
       setLabel('')
       setTableId('')
@@ -111,13 +118,18 @@ export default function QROrderingPage() {
     onError: (error: Error) => toast.error(error.message || 'Unable to update waiter request'),
   })
 
+  const visibleCodes = useMemo(() => {
+    if (!selectedBranchId) return codes
+    return codes.filter((code) => !code.branchId || code.branchId === selectedBranchId)
+  }, [codes, selectedBranchId])
+
   const stats = useMemo(() => ({
-    total: codes.length,
-    active: codes.filter((code) => code.isActive).length,
-    scans: codes.reduce((total, code) => total + code.scanCount, 0),
-    orders: codes.reduce((total, code) => total + code.orderCount, 0),
+    total: visibleCodes.length,
+    active: visibleCodes.filter((code) => code.isActive).length,
+    scans: visibleCodes.reduce((total, code) => total + code.scanCount, 0),
+    orders: visibleCodes.reduce((total, code) => total + code.orderCount, 0),
     pending: waiterRequests.filter((request) => request.status === 'PENDING').length,
-  }), [codes, waiterRequests])
+  }), [visibleCodes, waiterRequests])
 
   function showPreview(record: QrCodeRecord) {
     setPreview({
@@ -214,11 +226,11 @@ export default function QROrderingPage() {
                 <CardContent>
                   {codesLoading ? (
                     <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin" /></div>
-                  ) : !codes.length ? (
+                  ) : !visibleCodes.length ? (
                     <p className="py-10 text-center text-sm text-muted-foreground">No QR codes generated yet.</p>
                   ) : (
                     <div className="space-y-3">
-                      {codes.map((record) => (
+                      {visibleCodes.map((record) => (
                         <div key={record.id} className="flex flex-wrap items-center gap-3 rounded-xl border p-4">
                           <QRCodeCanvas
                             id={`qr-download-${record.id}`}
@@ -331,7 +343,7 @@ export default function QROrderingPage() {
                   level="H"
                   marginSize={4}
                   title="Table QR code"
-                  className="mx-auto rounded-xl bg-white p-3"
+                  className="theme-fixed-light mx-auto rounded-xl bg-white p-3"
                 />
                 <Button
                   className="w-full"

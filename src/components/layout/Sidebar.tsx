@@ -32,7 +32,7 @@ import { useAuth } from '@/hooks/useAuth'
 export function Sidebar() {
   const location = useLocation()
   const dispatch = useDispatch()
-  const { sidebarCollapsed, favorites, pinnedMenus, selectedRestaurantId } = useSelector((s: RootState) => s.app)
+  const { sidebarCollapsed, favorites, pinnedMenus, selectedRestaurantId, selectedBranchId } = useSelector((s: RootState) => s.app)
   const unreadCount = useSelector((s: RootState) => s.notifications.unreadCount)
   const { user } = useAuth()
   const { permissions, roles, isSuperAdmin } = usePermissions()
@@ -50,8 +50,8 @@ export function Sidebar() {
     ? (selectedRestaurantId || user?.tenantId || user?.tenant?.id || '')
     : (user?.tenantId || user?.tenant?.id)
   const { data: dashboard } = useQuery({
-    queryKey: ['dashboard', 'stats', tenantId],
-    queryFn: () => dashboardApi.getStats(tenantId),
+    queryKey: ['dashboard', 'stats', tenantId, selectedBranchId],
+    queryFn: () => dashboardApi.getStats(tenantId, selectedBranchId || undefined),
     enabled: Boolean(tenantId) && !isPosRoute,
     staleTime: 60_000,
     refetchInterval: isPosRoute ? false : 120_000,

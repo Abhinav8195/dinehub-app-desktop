@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSelector } from 'react-redux'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { RootState } from '@/store'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Eye, Flag, Printer, RefreshCw, Search, ShoppingBag, CircleDollarSign, Clock3, CheckCircle2, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Eye, Flag, Printer, RefreshCw, Search, ShoppingBag, CircleDollarSign, Clock3, CheckCircle2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/common/PageHeader'
 import { PageShell } from '@/components/common/PageShell'
@@ -14,7 +16,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ordersApi } from '@/api/orders.api'
-import { tablesApi } from '@/api/tables.api'
 import { branchesApi } from '@/api/phase1.api'
 import { settingsApi } from '@/api/settings.api'
 import type { PosOrder } from '@/api/types/pos.types'
@@ -85,8 +86,14 @@ export default function OrdersPage() {
   const [paymentStatus, setPaymentStatus] = useState(ALL)
   const [paymentMethod, setPaymentMethod] = useState(ALL)
   const [orderType, setOrderType] = useState(ALL)
-  // Default to all branches — topbar branch is context, not a hidden orders filter
-  const [branchId, setBranchId] = useState(ALL)
+  const selectedBranchId = useSelector((state: RootState) => state.app.selectedBranchId)
+  const [branchId, setBranchId] = useState<string>(() => selectedBranchId || ALL)
+
+  useEffect(() => {
+    if (selectedBranchId) {
+      setBranchId(selectedBranchId)
+    }
+  }, [selectedBranchId])
   const [sortBy, setSortBy] = useState('createdAt')
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
   const [page, setPage] = useState(1)
@@ -193,26 +200,6 @@ export default function OrdersPage() {
     onError: (error) => toast.error(formatApiError(error, 'Could not update the order')),
   })
 
-  const deleteOrder = useMutation({
-    mutationFn: async (order: PosOrder) => {
-      await ordersApi.delete(order.id)
-      if (order.tableId) {
-        await tablesApi.updateStatus(order.tableId, 'AVAILABLE').catch(() => {})
-      }
-      return order
-    },
-    onSuccess: (order) => {
-      if (selectedOrder?.id === order.id) {
-        setDetailOpen(false)
-        setSelectedOrder(null)
-      }
-      queryClient.invalidateQueries({ queryKey: ['orders'] })
-      queryClient.invalidateQueries({ queryKey: ['tables'] })
-      toast.success(order.tableId ? 'Order deleted · table set to available' : 'Order deleted')
-    },
-    onError: (error: Error) => toast.error(error.message || 'Unable to delete the order'),
-  })
-
   const handlePrint = async (order: PosOrder) => {
     setPrintingId(order.id)
     try {
@@ -223,11 +210,6 @@ export default function OrdersPage() {
     } finally {
       setPrintingId(null)
     }
-  }
-
-  const handleDelete = (order: PosOrder) => {
-    if (!window.confirm(`Delete order ${order.orderNumber}? This cannot be undone.`)) return
-    deleteOrder.mutate(order)
   }
 
   const openOrderDetails = async (order: PosOrder) => {
@@ -246,7 +228,7 @@ export default function OrdersPage() {
     else { setSortBy(key); setSortOrder('asc') }
   }
   const SortIcon = ({ column }: { column: string }) => sortBy !== column ? null : sortOrder === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
-  const resetFilters = () => { setSearch(''); setDatePreset('today'); setFromDate(''); setToDate(''); setStatus(ALL); setPaymentStatus(ALL); setPaymentMethod(ALL); setOrderType(ALL); setBranchId(ALL); setNowTick(Date.now()) }
+  const resetFilters = () => { setSearch(''); setDatePreset('today'); setFromDate(''); setToDate(''); setStatus(ALL); setPaymentStatus(ALL); setPaymentMethod(ALL); setOrderType(ALL); setBranchId(selectedBranchId || ALL); setNowTick(Date.now()) }
 
   return (
     <PageShell>
@@ -350,16 +332,6 @@ export default function OrdersPage() {
                   </Button>
                   <Button variant="ghost" size="sm" disabled={printingId === order.id} onClick={() => handlePrint(order)} aria-label={`Print order ${order.orderNumber}`}>
                     <Printer className="mr-1.5 h-4 w-4" /> {printingId === order.id ? 'Printing…' : 'Print'}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-danger hover:text-danger"
-                    disabled={deleteOrder.isPending && deleteOrder.variables?.id === order.id}
-                    onClick={() => handleDelete(order)}
-                    aria-label={`Delete order ${order.orderNumber}`}
-                  >
-                    <Trash2 className="mr-1.5 h-4 w-4" /> Delete
                   </Button>
                 </div>
               </TableCell>

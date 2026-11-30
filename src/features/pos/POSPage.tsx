@@ -38,7 +38,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { RootState } from '@/store'
-import { store } from '@/store'
 import type { MenuItemDto, PosOrder, TableDto } from '@/api/types/pos.types'
 import type { OrderItem } from '@/types'
 import { findByShortCode, matchesMenuSearch } from './lib/menuSearch'
@@ -72,6 +71,7 @@ export default function POSPage() {
     cart, orderType, heldOrders, selectedTableId, activeOrderId, activeOrderNumber, viewMode, meta,
     discount, discountMode, discountValue, kotSentKeys,
   } = useSelector((s: RootState) => s.pos)
+  const selectedBranchId = useSelector((s: RootState) => s.app.selectedBranchId)
   const unreadCount = useSelector((s: RootState) => s.notifications.unreadCount)
 
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
@@ -94,18 +94,17 @@ export default function POSPage() {
   const [cartWidth, setCartWidth] = useState(getInitialCartWidth)
   const [layoutMode, setLayoutMode] = useState<PosLayoutMode>(getInitialLayoutMode)
   const cartWidthRef = useRef(cartWidth)
+  const prevBranchRef = useRef(selectedBranchId)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const shortCodeRef = useRef<HTMLInputElement>(null)
 
-  // POS stays light — dark theme makes counter billing hard to read.
+  // Reset order session when branch is switched to prevent cross-branch orders.
   useEffect(() => {
-    document.documentElement.dataset.forceLight = '1'
-    document.documentElement.classList.remove('dark')
-    return () => {
-      delete document.documentElement.dataset.forceLight
-      document.documentElement.classList.toggle('dark', store.getState().app.darkMode)
+    if (prevBranchRef.current !== selectedBranchId) {
+      prevBranchRef.current = selectedBranchId
+      dispatch(startNewOrder())
     }
-  }, [])
+  }, [selectedBranchId, dispatch])
 
   useEffect(() => { cartWidthRef.current = cartWidth }, [cartWidth])
 
@@ -161,11 +160,11 @@ export default function POSPage() {
   }, [allMenuItems, selectedCategory])
 
   const { data: tables = [] } = useQuery({
-    queryKey: ['tables'],
-    queryFn: () => withOfflineCache('tables', () => tablesApi.list()),
-    staleTime: 5_000,
-    refetchInterval: viewMode === 'tables' ? 10_000 : false,
-    refetchOnWindowFocus: true,
+    queryKey: ['tables', selectedBranchId],
+    queryFn: () => withOfflineCache(`tables:${selectedBranchId || 'all'}`, () => tablesApi.list(selectedBranchId || undefined)),
+    staleTime: 8_000,
+    refetchInterval: viewMode === 'tables' ? 15_000 : false,
+    refetchOnWindowFocus: false,
   })
 
   // Do not auto-pick a table — New Order / post-KOT always show the floor plan
@@ -346,6 +345,7 @@ export default function POSPage() {
 
       const createPayload = {
         type: orderType === 'dine-in' ? 'DINE_IN' as const : orderType === 'delivery' ? 'DELIVERY' as const : 'TAKEAWAY' as const,
+        branchId: selectedBranchId || undefined,
         items,
         tableId: orderType === 'dine-in' ? selectedTableId || undefined : undefined,
         firstName: meta.customerName.split(/\s+/)[0] || undefined,
@@ -505,14 +505,17 @@ export default function POSPage() {
           await tablesApi.updateStatus(kotTableId, 'OCCUPIED').catch(() => {})
         }
         try {
-          const fresh = await tablesApi.list()
+          const fresh = await tablesApi.list(selectedBranchId || undefined)
           const merged = occupiedPatch(Array.isArray(fresh) ? fresh : [])
+          queryClient.setQueryData(['tables', selectedBranchId], merged)
           queryClient.setQueryData(['tables'], merged)
-          await cacheSet('tables', merged).catch(() => {})
+          await cacheSet(`tables:${selectedBranchId || 'all'}`, merged).catch(() => {})
         } catch {
+          queryClient.setQueryData<TableDto[]>(['tables', selectedBranchId], occupiedPatch)
           queryClient.setQueryData<TableDto[]>(['tables'], occupiedPatch)
         }
         queryClient.invalidateQueries({ queryKey: ['orders'] })
+        queryClient.invalidateQueries({ queryKey: ['tables'] })
       })()
     } catch (error) {
       toast.error(formatApiError(error, 'Could not send KOT'))
@@ -621,14 +624,19 @@ export default function POSPage() {
         await tablesApi.updateStatus(paidTableId, 'AVAILABLE').catch(() => {})
       }
       try {
-        const fresh = await tablesApi.list()
+        const fresh = await tablesApi.list(selectedBranchId || undefined)
         const merged = freeTable ? freePatch(Array.isArray(fresh) ? fresh : []) : (Array.isArray(fresh) ? fresh : [])
+        queryClient.setQueryData(['tables', selectedBranchId], merged)
         queryClient.setQueryData(['tables'], merged)
-        await cacheSet('tables', merged).catch(() => {})
+        await cacheSet(`tables:${selectedBranchId || 'all'}`, merged).catch(() => {})
       } catch {
-        if (freeTable) queryClient.setQueryData<TableDto[]>(['tables'], freePatch)
+        if (freeTable) {
+          queryClient.setQueryData<TableDto[]>(['tables', selectedBranchId], freePatch)
+          queryClient.setQueryData<TableDto[]>(['tables'], freePatch)
+        }
       }
       queryClient.invalidateQueries({ queryKey: ['orders'] })
+      queryClient.invalidateQueries({ queryKey: ['tables'] })
     })()
   }
 
@@ -667,7 +675,7 @@ export default function POSPage() {
     // If table is occupied but currentOrder was not attached directly, query active orders for this table
     if (!orderId && isOccupied) {
       try {
-        const listResult = await ordersApi.list({ limit: 50 })
+        const listResult = await ordersApi.list({ limit: 50, branchId: selectedBranchId || undefined })
         const running = (listResult.orders || []).find(
           (o) => (o.tableId === table.id || o.table?.id === table.id)
             && String(o.paymentStatus || '').toLowerCase() !== 'paid'
@@ -971,6 +979,7 @@ export default function POSPage() {
         orderType={orderType}
         tables={tables}
         selectedTableId={selectedTableId}
+        branchId={selectedBranchId || undefined}
         activeOrderId={activeOrderId || tables.find((t) => t.id === selectedTableId)?.currentOrder?.id || null}
         kotSentKeys={kotSentKeys}
         taxSettings={taxSettings ?? DEFAULT_TAX_SETTINGS}

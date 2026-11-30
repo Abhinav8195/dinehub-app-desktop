@@ -12,10 +12,21 @@ const FORWARDED_EVENTS = [
 ] as const
 let socket: Socket | null = null
 
-export function connectRealtime(): void {
-  if (socket?.connected) return
+export function connectRealtime(tenantId?: string, branchId?: string): void {
   const token = getAccessToken()
   if (!token) throw new Error('An authenticated session is required')
+
+  const ensureJoins = () => {
+    if (!socket) return
+    if (tenantId) socket.emit('join_tenant', { tenantId })
+    if (branchId) socket.emit('join_branch', { branchId })
+  }
+
+  if (socket?.connected) {
+    ensureJoins()
+    return
+  }
+
   socket = io(SOCKET_URL, {
     auth: { token },
     transports: ['websocket'],
@@ -25,7 +36,7 @@ export function connectRealtime(): void {
   })
   socket.on('connect', () => {
     BrowserWindow.getAllWindows().forEach((window) => window.webContents.send('realtime:state', 'connected'))
-    socket?.emit('join_tenant')
+    ensureJoins()
   })
   socket.on('disconnect', () =>
     BrowserWindow.getAllWindows().forEach((window) => window.webContents.send('realtime:state', 'disconnected')))

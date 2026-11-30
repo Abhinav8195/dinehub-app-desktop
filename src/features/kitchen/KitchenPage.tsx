@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSelector } from 'react-redux'
 import { motion } from 'framer-motion'
 import { toast } from 'sonner'
 import { Clock, CheckCircle, XCircle, AlertTriangle, Loader2, RefreshCw } from 'lucide-react'
@@ -9,6 +10,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ordersApi } from '@/api/orders.api'
 import { withOfflineCache } from '@/lib/offline'
 import type { PosOrder } from '@/api/types/pos.types'
+import type { RootState } from '@/store'
 import { BRAND } from '@/constants/brand'
 import { BrandLogo } from '@/components/brand/BrandLogo'
 import { cn } from '@/lib/utils'
@@ -52,10 +54,11 @@ const KITCHEN_STATUSES = ['pending', 'confirmed', 'preparing', 'ready']
 export default function KitchenPage() {
   const [filter, setFilter] = useState('all')
   const queryClient = useQueryClient()
+  const branchId = useSelector((state: RootState) => state.app.selectedBranchId)
 
   const { data: allOrders = [], isLoading, isError, refetch, isFetching } = useQuery({
-    queryKey: ['orders'],
-    queryFn: () => withOfflineCache('orders:list', () => ordersApi.list().then((result) => result.orders)),
+    queryKey: ['orders', 'kitchen', branchId],
+    queryFn: () => withOfflineCache(`orders:kitchen:${branchId || 'all'}`, () => ordersApi.list({ branchId: branchId || undefined }).then((result) => result.orders)),
     staleTime: 15_000,
     refetchInterval: 30_000,
   })

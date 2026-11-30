@@ -113,6 +113,8 @@ app.on('window-all-closed', () => {
 ipcMain.handle('theme:get', () => nativeTheme.shouldUseDarkColors)
 ipcMain.handle('theme:set', (_, dark: boolean) => {
   nativeTheme.themeSource = dark ? 'dark' : 'light'
+  const background = dark ? '#1E1E1E' : '#FFFFFF'
+  for (const window of BrowserWindow.getAllWindows()) window.setBackgroundColor(background)
 })
 
 export { getMainWindow }

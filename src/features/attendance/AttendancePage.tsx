@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSelector } from 'react-redux'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { RootState } from '@/store'
 import { Clock3, Download, LogIn, LogOut, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { attendanceApi, type AttendanceParams, type AttendanceRecord, type AttendanceStatus } from '@/api/attendance.api'
@@ -51,6 +53,7 @@ function dateRange(date: string, view: 'daily' | 'weekly' | 'monthly') {
 
 export default function AttendancePage() {
   const queryClient = useQueryClient()
+  const selectedBranchId = useSelector((state: RootState) => state.app.selectedBranchId)
   const [view, setView] = useState<'daily' | 'weekly' | 'monthly'>('daily')
   const [date, setDate] = useState(() => localDate())
   const [search, setSearch] = useState('')
@@ -70,7 +73,12 @@ export default function AttendancePage() {
     }
   }, [])
 
-  const params = useMemo<AttendanceParams>(() => ({ ...dateRange(date, view), search: search || undefined, limit: 200 }), [date, search, view])
+  const params = useMemo<AttendanceParams>(() => ({
+    ...dateRange(date, view),
+    search: search || undefined,
+    limit: 200,
+    branchId: selectedBranchId || undefined,
+  }), [date, search, view, selectedBranchId])
   const records = useQuery({ queryKey: ['attendance', params], queryFn: () => attendanceApi.list(params) })
   const summary = useQuery({ queryKey: ['attendance-summary', params], queryFn: () => attendanceApi.summary(params) })
   const employees = useQuery({ queryKey: ['employees'], queryFn: employeesApi.list })

@@ -1,8 +1,10 @@
 import { useEffect } from 'react'
+import { useSelector } from 'react-redux'
 import { useAuthStore } from '@/store/authStore'
 import { connectSocket, disconnectSocket } from '@/lib/socket'
 import { flushOfflineQueue } from '@/lib/offline'
 import { toast } from 'sonner'
+import type { RootState } from '@/store'
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const initialize = useAuthStore((s) => s.initialize)
@@ -22,14 +24,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (status === 'idle') void loadFeatures(user)
   }, [isAuthenticated, user, loadFeatures])
 
+  const selectedBranchId = useSelector((s: RootState) => s.app.selectedBranchId)
+
   useEffect(() => {
     if (isAuthenticated && user?.tenantId) {
-      connectSocket(user.tenantId).catch(console.error)
+      connectSocket(user.tenantId, selectedBranchId || undefined).catch(console.error)
     } else {
       disconnectSocket()
     }
     return () => disconnectSocket()
-  }, [isAuthenticated, user?.tenantId])
+  }, [isAuthenticated, user?.tenantId, selectedBranchId])
 
   // Quiet keep-alive — never force logout on failure (Sign Out only).
   useEffect(() => {

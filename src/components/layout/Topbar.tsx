@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Bell, ChevronDown, Moon, Sun,
   Plus, Lock, Clock, Radio, Printer, Wifi, WifiOff
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { getSocketConnectionState, onSocketConnectionState } from '@/lib/socket'
+import { connectSocket, getSocketConnectionState, onSocketConnectionState } from '@/lib/socket'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -19,7 +19,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip'
 import { Breadcrumb } from '@/components/common/Breadcrumb'
 import { AppUpdateButton } from '@/components/common/AppUpdateButton'
-import { setRestaurant, setBranch, setPrinterConnected, toggleDarkMode, setDarkMode } from '@/store/slices/appSlice'
+import { setRestaurant, setBranch, setPrinterConnected, toggleDarkMode } from '@/store/slices/appSlice'
+import { useBranchStore } from '@/store/branchStore'
 import { useAuth } from '@/hooks/useAuth'
 import { useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { usePrinterStatus } from '@/hooks/usePrinterStatus'
@@ -37,8 +38,8 @@ interface TopbarProps {
 
 export function Topbar({ onCloseShift }: TopbarProps) {
   const navigate = useNavigate()
-  const location = useLocation()
   const dispatch = useDispatch()
+  const queryClient = useQueryClient()
   const { darkMode, selectedRestaurantId, selectedBranchId } = useSelector((s: RootState) => s.app)
   const { user, logout } = useAuth()
   const currentShift = useShiftStore((s) => s.currentShift)
@@ -46,8 +47,6 @@ export function Topbar({ onCloseShift }: TopbarProps) {
   const { unreadCount } = useSelector((s: RootState) => s.notifications)
   const { isOffline, isOnline } = useOnlineStatus()
   const printer = usePrinterStatus()
-  const isPosRoute = location.pathname === `${APP_BASE}/pos` || location.pathname.endsWith('/pos')
-
   const isSuperAdmin = Boolean(user?.isSuperAdmin)
   const { data: tenantsResult } = useQuery({
     queryKey: ['tenants', 'selector'],
@@ -56,23 +55,40 @@ export function Topbar({ onCloseShift }: TopbarProps) {
   })
   const { data: branches = [] } = useQuery({ queryKey: ['branches'], queryFn: branchesApi.list })
   const restaurants = tenantsResult?.data ?? []
-  const branchList = branches as Array<{ id: string; name: string; isDefault?: boolean }>
+  const branchList = branches as Array<{ id: string; name: string; isDefault?: boolean; isActive?: boolean }>
   const [socketState, setSocketState] = useState(getSocketConnectionState())
   useEffect(() => onSocketConnectionState(setSocketState), [])
   useEffect(() => {
     dispatch(setPrinterConnected(printer.connected))
   }, [dispatch, printer.connected])
   useEffect(() => {
-    if (isPosRoute) dispatch(setDarkMode(false))
-  }, [dispatch, isPosRoute])
-  useEffect(() => {
     if (isSuperAdmin && !selectedRestaurantId && restaurants[0]) dispatch(setRestaurant(restaurants[0].id))
-    const selectedStillValid = Boolean(selectedBranchId && branchList.some((b) => String(b.id) === selectedBranchId))
-    if (!selectedStillValid && branchList.length) {
-      const preferred = branchList.find((b) => b.isDefault) ?? branchList[0]
-      dispatch(setBranch(String(preferred.id)))
+    const activeBranches = branchList.filter((branch) => branch.isActive !== false)
+    const selectedStillValid = Boolean(selectedBranchId && activeBranches.some((b) => String(b.id) === selectedBranchId))
+    if (!selectedStillValid && activeBranches.length) {
+      const preferred = activeBranches.find((b) => b.isDefault) ?? activeBranches[0]
+      const preferredId = String(preferred.id)
+      dispatch(setBranch(preferredId))
+      useBranchStore.getState().setBranch(preferredId)
+      if (user?.tenantId) {
+        connectSocket(user.tenantId, preferredId).catch(console.error)
+      }
     }
-  }, [branchList, dispatch, isSuperAdmin, restaurants, selectedBranchId, selectedRestaurantId])
+  }, [branchList, dispatch, isSuperAdmin, restaurants, selectedBranchId, selectedRestaurantId, user?.tenantId])
+
+  const handleBranchChange = (newBranchId: string) => {
+    dispatch(setBranch(newBranchId))
+    useBranchStore.getState().setBranch(newBranchId)
+    if (user?.tenantId) {
+      connectSocket(user.tenantId, newBranchId).catch(console.error)
+    }
+    void queryClient.invalidateQueries()
+  }
+
+  const handleRestaurantChange = (newRestaurantId: string) => {
+    dispatch(setRestaurant(newRestaurantId))
+    void queryClient.invalidateQueries()
+  }
 
   const handleLock = async () => {
     if (!user?.hasPin) {
@@ -88,7 +104,8 @@ export function Topbar({ onCloseShift }: TopbarProps) {
     }
   }
 
-  const selectedBranch = branchList.find((b) => String(b.id) === selectedBranchId)
+  const selectedBranch = branchList.find((b) => String(b.id) === selectedBranchId && b.isActive !== false)
+  const activeBranches = branchList.filter((branch) => branch.isActive !== false)
 
   return (
     <TooltipProvider>
@@ -152,7 +169,7 @@ export function Topbar({ onCloseShift }: TopbarProps) {
           {isSuperAdmin ? (
             <div className="hidden xl:flex flex-col gap-0.5">
               <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground px-1">Restaurant</span>
-              <Select value={selectedRestaurantId || undefined} onValueChange={(v) => dispatch(setRestaurant(v))}>
+              <Select value={selectedRestaurantId || undefined} onValueChange={handleRestaurantChange}>
                 <SelectTrigger className="w-[180px] h-9">
                   <SelectValue placeholder="Select restaurant" />
                 </SelectTrigger>
@@ -171,18 +188,18 @@ export function Topbar({ onCloseShift }: TopbarProps) {
 
           <div className="hidden xl:flex flex-col gap-0.5">
             <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground px-1">Branch</span>
-            {branchList.length === 0 ? (
+            {activeBranches.length === 0 ? (
               <Badge variant="outline" className="h-9 px-3 font-normal text-muted-foreground">No branch yet</Badge>
             ) : (
               <Select
                 value={selectedBranch ? String(selectedBranch.id) : undefined}
-                onValueChange={(v) => dispatch(setBranch(v))}
+                onValueChange={handleBranchChange}
               >
                 <SelectTrigger className="w-[180px] h-9" aria-label="Select branch">
                   <SelectValue placeholder="Select branch" />
                 </SelectTrigger>
                 <SelectContent>
-                  {branchList.map((b) => (
+                  {activeBranches.map((b) => (
                     <SelectItem key={b.id} value={String(b.id)}>
                       {b.name}{b.isDefault ? ' (Default)' : ''}
                     </SelectItem>
@@ -235,11 +252,9 @@ export function Topbar({ onCloseShift }: TopbarProps) {
             English
           </Badge>
 
-          {!isPosRoute && (
-            <Button variant="ghost" size="icon" className="h-9 w-9" onClick={() => dispatch(toggleDarkMode())}>
-              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </Button>
-          )}
+          <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => dispatch(toggleDarkMode())}>
+            {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
 
           <Button variant="ghost" size="icon" className="h-9 w-9 relative" onClick={() => navigate(`${APP_BASE}/notifications`)}>
             <Bell className="h-4 w-4" />
@@ -260,7 +275,7 @@ export function Topbar({ onCloseShift }: TopbarProps) {
                 </Avatar>
                 <div className="hidden xl:block text-left">
                   <p className="text-sm font-medium leading-none">{user?.firstName} {user?.lastName}</p>
-                  <p className="text-[10px] text-muted-foreground capitalize mt-0.5">{user?.roles?.[0] || 'user'}</p>
+                  <p className="text-[10px] text-muted-foreground capitalize mt-0.5">{(user?.roles?.[0] || user?.userType || 'user').replace(/_/g, ' ')}</p>
                 </div>
                 <ChevronDown className="h-3.5 w-3.5 text-muted-foreground hidden xl:block" />
               </button>

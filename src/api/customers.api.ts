@@ -13,6 +13,13 @@ export const customersApi = {
   get: (id: string) =>
     unwrap(apiClient.get<ApiResponse<PosCustomer>>(`/customers/${id}`)),
 
+  search: (params: { phone: string; limit?: number }) =>
+    unwrap(
+      apiClient.get<ApiResponse<PosCustomer[]>>('/customers/search', {
+        params: { phone: params.phone, limit: params.limit ?? 10 },
+      }),
+    ),
+
   findByPhone: (phone: string) =>
     unwrap(apiClient.get<ApiResponse<PosCustomer | null>>(`/customers/phone/${encodeURIComponent(phone)}`)),
 

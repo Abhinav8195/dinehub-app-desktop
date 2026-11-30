@@ -37,8 +37,12 @@ export interface DashboardStats {
 }
 
 export const dashboardApi = {
-  getStats: (tenantId?: string) =>
+  /**
+   * Tenant comes from the auth JWT — do not send `tenantId` in the query
+   * (ValidationPipe forbidNonWhitelisted → 400 → dashboard shows all zeros).
+   */
+  getStats: (_tenantId?: string, branchId?: string) =>
     unwrap(apiClient.get<ApiResponse<DashboardStats>>('/dashboard/stats', {
-      params: tenantId ? { tenantId } : undefined,
+      params: branchId ? { branch_id: branchId } : undefined,
     })),
 }

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useSelector } from 'react-redux'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Calendar, Users, Clock } from 'lucide-react'
 import { toast } from 'sonner'
@@ -15,6 +16,7 @@ import { reservationsApi } from '@/api/phase1.api'
 import { tablesApi } from '@/api/tables.api'
 import { formatApiError } from '@/api/management-utils'
 import { normalizeTableStatus } from '@/features/pos/lib/tableStatus'
+import type { RootState } from '@/store'
 
 /** Indian-style 12-hour slots used for booking UI. */
 const TIME_SLOTS = [
@@ -82,16 +84,17 @@ const emptyForm = () => ({
 
 export default function ReservationsPage() {
   const queryClient = useQueryClient()
+  const selectedBranchId = useSelector((state: RootState) => state.app.selectedBranchId)
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState(emptyForm)
 
   const { data: reservations = [] } = useQuery({
-    queryKey: ['reservations'],
-    queryFn: reservationsApi.list,
+    queryKey: ['reservations', selectedBranchId],
+    queryFn: () => reservationsApi.list(selectedBranchId || undefined),
   })
   const { data: tables = [] } = useQuery({
-    queryKey: ['tables'],
-    queryFn: () => tablesApi.list(),
+    queryKey: ['tables', selectedBranchId],
+    queryFn: () => tablesApi.list(selectedBranchId || undefined),
   })
 
   const guestCount = Number(form.guestCount) || 1
@@ -116,6 +119,7 @@ export default function ReservationsPage() {
         timeSlot: to24Hour(form.timeSlot),
         durationMinutes: Number(form.durationMinutes) || 90,
         tableId: form.tableId,
+        branchId: selectedBranchId || undefined,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['reservations'] })

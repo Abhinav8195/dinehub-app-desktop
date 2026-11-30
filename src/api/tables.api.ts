@@ -3,8 +3,10 @@ import type { ApiResponse } from './types/common'
 import type { CreateTableRequest, TableDto } from './types/pos.types'
 
 export const tablesApi = {
-  list: () =>
-    unwrap(apiClient.get<ApiResponse<TableDto[]>>('/tables')),
+  list: (branchId?: string) =>
+    unwrap(apiClient.get<ApiResponse<TableDto[]>>('/tables', {
+      params: branchId ? { branchId } : undefined,
+    })),
 
   create: (body: CreateTableRequest) =>
     unwrap(apiClient.post<ApiResponse<TableDto>>('/tables', body)),

@@ -9,6 +9,8 @@ import { OfflineBanner } from '@/components/common/OfflineBanner'
 import { useShiftStore } from '@/store/shiftStore'
 import { useAuth } from '@/hooks/useAuth'
 import { useNotificationsSync } from '@/hooks/useNotificationsSync'
+import { AiFloatingButton } from '@/features/ai/AiFloatingButton'
+import { AiChatSidebar } from '@/features/ai/AiChatSidebar'
 import { cn } from '@/lib/utils'
 
 import { APP_BASE } from '@/constants/navigation'
@@ -37,6 +39,12 @@ export function AppLayout() {
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Topbar onCloseShift={() => setShiftClose(true)} />
+        {!isFullscreen && (
+          <>
+            <AiChatSidebar />
+            <AiFloatingButton />
+          </>
+        )}
         <main className={cn('min-h-0 flex-1', isFullscreen ? 'overflow-hidden' : 'overflow-auto')}>
           <Outlet />
         </main>

@@ -33,15 +33,16 @@ const item = { hidden: { opacity: 0, y: 20 }, show: { opacity: 1, y: 0 } }
 export default function DashboardPage() {
   const featureAccess = useFeatureAccess()
   const { user } = useAuth()
-  const selectedRestaurantId = useSelector((state: RootState) => state.app.selectedRestaurantId)
+  const { selectedRestaurantId, selectedBranchId } = useSelector((state: RootState) => state.app)
   const tenantId = user?.isSuperAdmin || user?.userType === 'SUPER_ADMIN'
     ? (selectedRestaurantId || user?.tenantId || user?.tenant?.id || '')
     : (user?.tenantId || user?.tenant?.id)
-  const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['dashboard', 'stats', tenantId],
-    queryFn: () => dashboardApi.getStats(tenantId),
-    staleTime: 60_000,
+  const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
+    queryKey: ['dashboard', 'stats', tenantId, selectedBranchId],
+    queryFn: () => dashboardApi.getStats(tenantId, selectedBranchId || undefined),
+    staleTime: 30_000,
     refetchInterval: 60_000,
+    refetchOnMount: true,
     enabled: Boolean(tenantId) && !featureAccess.isLoading && featureAccess.hasFeature('DASHBOARD'),
   })
 
@@ -83,6 +84,20 @@ export default function DashboardPage() {
             </>
           }
         />
+
+        {isError && (
+          <Card className="mb-6 border-destructive/40">
+            <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+              <p className="text-muted-foreground">
+                Could not load dashboard stats
+                {error instanceof Error && error.message ? `: ${error.message}` : ''}.
+              </p>
+              <Button type="button" size="sm" variant="outline" onClick={() => { void refetch() }}>
+                Retry
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
         <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
           <motion.div variants={item} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">

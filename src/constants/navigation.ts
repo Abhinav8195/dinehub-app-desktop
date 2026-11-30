@@ -2,7 +2,7 @@ import {
   LayoutDashboard, ShoppingCart, ClipboardList, Grid3X3, QrCode,
   ChefHat, UtensilsCrossed, Package, ShoppingBag, Users, UserCog,
   CalendarDays, BarChart3, Megaphone, Calculator, Settings, Building2,
-  Bell, LineChart, Shield, Monitor, Clock3, BellRing, Tag, type LucideIcon
+  Bell, LineChart, Shield, Monitor, Clock3, BellRing, Tag, Printer, type LucideIcon
 } from 'lucide-react'
 import type { RestaurantFeature } from '@/types/restaurant-features'
 
@@ -87,6 +87,14 @@ export const NAVIGATION: NavItem[] = [
     permission: 'kitchen.view',
     feature: 'KOT_KITCHEN',
     badge: 8
+  },
+  {
+    id: 'kitchen-settings',
+    title: 'Kitchen Settings',
+    href: p('/settings/kitchen-output'),
+    icon: Printer,
+    permission: 'settings.view',
+    feature: 'RESTAURANT_SETTINGS',
   },
   {
     id: 'menu',

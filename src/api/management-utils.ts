@@ -35,6 +35,12 @@ const FIELD_LABELS: Record<string, string> = {
   timeSlot: 'Time',
 }
 
+function joinErrorMessages(messages: unknown) {
+  if (Array.isArray(messages)) return messages.map((item) => String(item)).join(', ')
+  if (messages == null) return ''
+  return String(messages)
+}
+
 function humanField(field: string) {
   return FIELD_LABELS[field] || field.replace(/([A-Z])/g, ' $1').replace(/[_.]/g, ' ').trim()
 }
@@ -67,7 +73,7 @@ export function mapBackendError(error: unknown): BackendErrorView {
   }
   const fieldErrors: { [field: string]: string } = {}
   if (error.errors && !Array.isArray(error.errors)) {
-    for (const [field, messages] of Object.entries(error.errors)) fieldErrors[field] = messages.join(', ')
+    for (const [field, messages] of Object.entries(error.errors)) fieldErrors[field] = joinErrorMessages(messages)
   }
   let message = error.message || defaults[error.statusCode] || 'Unable to complete the request.'
   if (Array.isArray(error.errors) && error.errors.length) {

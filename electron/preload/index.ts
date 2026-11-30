@@ -35,7 +35,7 @@ const electronAPI = {
     }
   },
   realtime: {
-    connect: (): Promise<void> => ipcRenderer.invoke('realtime:connect'),
+    connect: (params?: { tenantId?: string; branchId?: string }): Promise<void> => ipcRenderer.invoke('realtime:connect', params),
     disconnect: (): Promise<void> => ipcRenderer.invoke('realtime:disconnect'),
     onState: (callback: (state: 'connected' | 'disconnected') => void) => {
       const handler = (_: unknown, state: 'connected' | 'disconnected') => callback(state)

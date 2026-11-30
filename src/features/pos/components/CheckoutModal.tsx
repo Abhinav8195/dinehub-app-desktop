@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Loader2 } from 'lucide-react'
 import {
@@ -21,6 +21,8 @@ import type { PosOrder, TaxSettings, TableDto, OrderTotalsPreview } from '@/api/
 import { ApiError } from '@/api/types/common'
 import type { OrderItem } from '@/types'
 import { enqueueSync, isNetworkFailure } from '@/lib/offline'
+import { CustomerAutocomplete } from '@/components/pos/CustomerAutocomplete'
+import type { PosCustomer } from '@/api/types/pos.types'
 
 type PayMethod = 'CASH' | 'CARD' | 'UPI' | 'SPLIT' | 'DUE' | 'OTHER'
 
@@ -31,6 +33,7 @@ interface CheckoutModalProps {
   orderType: 'dine-in' | 'takeaway' | 'delivery'
   tables: TableDto[]
   selectedTableId: string | null
+  branchId?: string
   activeOrderId?: string | null
   /** Line keys already pushed via KOT — skip re-adding on settle. */
   kotSentKeys?: string[]
@@ -49,7 +52,7 @@ interface CheckoutModalProps {
 }
 
 function buildLocalOfflineOrder(params: {
-  payload: { type: string; instructions?: string; tableId?: string }
+  payload: { type: string; instructions?: string; tableId?: string; customerId?: string }
   cart: OrderItem[]
   breakdown: ReturnType<typeof calculateTaxBreakdown>
   paymentMethod: string
@@ -59,6 +62,7 @@ function buildLocalOfflineOrder(params: {
   lastName: string
   phone: string
   email: string
+  customerId?: string | null
 }): PosOrder {
   const id = crypto.randomUUID()
   const orderNumber = `OFF-${Date.now().toString().slice(-6)}`
@@ -88,7 +92,7 @@ function buildLocalOfflineOrder(params: {
       : null,
     customer: name || params.phone
       ? {
-          id: `local-${id}`,
+          id: params.customerId || `local-${id}`,
           name: name || 'Walk-in customer',
           phone: params.phone || '',
           email: params.email || null,
@@ -125,6 +129,7 @@ export function CheckoutModal({
   orderType,
   tables,
   selectedTableId,
+  branchId,
   activeOrderId = null,
   kotSentKeys = [],
   taxSettings,
@@ -146,6 +151,7 @@ export function CheckoutModal({
   const [validatingVoucher, setValidatingVoucher] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [payMethod, setPayMethod] = useState<PayMethod>(initialPayMethod)
+  const [selectedCustomer, setSelectedCustomer] = useState<PosCustomer | null>(null)
   const [splitCash, setSplitCash] = useState('')
   const [splitUpi, setSplitUpi] = useState('')
   const [splitCard, setSplitCard] = useState('')
@@ -212,20 +218,33 @@ export function CheckoutModal({
     }
   }
 
-  const handlePhoneLookup = async () => {
-    if (!phone.trim()) return
-    try {
-      const customer = await customersApi.findByPhone(phone.trim())
-      if (customer) {
-        setFirstName(customer.firstName)
-        setLastName(customer.lastName)
-        setEmail(customer.email || '')
-        toast.success(`Welcome back, ${customer.firstName}!`)
-      }
-    } catch {
-      // new customer
+  const handleCustomerSelect = useCallback((customer: PosCustomer | null) => {
+    setSelectedCustomer(customer)
+    if (!customer) {
+      // Clear all input boxes when selection is cleared.
+      setFirstName('')
+      setLastName('')
+      setPhone('')
+      setEmail('')
+      return
     }
-  }
+    setPhone(customer.phone)
+    // Auto-fill name only when empty or still a generic placeholder.
+    const isPlaceholder = /^(walk.in|guest|customer)\s*$/i.test(firstName.trim()) || firstName.trim() === ''
+    if (isPlaceholder) {
+      const [first, ...rest] = customer.name.split(/\s+/)
+      setFirstName(first || '')
+      setLastName(rest.join(' ') || '')
+    }
+    setEmail(customer.email || '')
+    toast.success(`Welcome back, ${customer.name}!`)
+  }, [firstName])
+
+  const placeholderPhone = useMemo(() => {
+    if (!phone.trim()) return ''
+    const n = phone.replace(/[^0-9+]/g, '')
+    return /^\+?[0-9]{7,15}$/.test(n) ? n : ''
+  }, [phone])
 
   const resolvePaymentMethod = (): PayMethod | 'omit' | null => {
     if (payMethod === 'DUE') return 'omit'
@@ -310,6 +329,7 @@ export function CheckoutModal({
 
       const payload = {
         type: orderType === 'dine-in' ? 'DINE_IN' as const : orderType === 'takeaway' ? 'TAKEAWAY' as const : 'DELIVERY' as const,
+        branchId,
         items: cart.map((item) => ({
           ...(item.menuItemId ? {
             menuItemId: item.menuItemId,
@@ -328,6 +348,7 @@ export function CheckoutModal({
         lastName: lastName.trim() || undefined,
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
+        customerId: selectedCustomer?.id || undefined,
         instructions: extraNotes,
         tableId: orderType === 'dine-in' ? selectedTableId || undefined : undefined,
         voucherCode: appliedVoucher || undefined,
@@ -359,6 +380,7 @@ export function CheckoutModal({
           lastName: lastName.trim(),
           phone: phone.trim(),
           email: email.trim(),
+          customerId: selectedCustomer?.id ?? null,
         })
         onSuccess(localOrder.orderNumber, localOrder.total, displayMethod, localOrder)
         onOpenChange(false)
@@ -446,6 +468,7 @@ export function CheckoutModal({
     setLastName('')
     setPhone('')
     setEmail('')
+    setSelectedCustomer(null)
     setInstructions('')
     setVoucherCode('')
     setAppliedVoucher('')
@@ -484,7 +507,28 @@ export function CheckoutModal({
             </div>
             <div className="space-y-2">
               <Label>Phone {(orderType === 'takeaway' || orderType === 'delivery') && <span className="text-danger">*</span>}</Label>
-              <Input value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={handlePhoneLookup} placeholder="+91…" />
+              <CustomerAutocomplete
+                value={phone}
+                onChange={setPhone}
+                onSelect={handleCustomerSelect}
+                placeholder="+91 9876-543210"
+                required={orderType === 'takeaway' || orderType === 'delivery'}
+              />
+              {selectedCustomer && (
+                <p className="text-[10px] text-muted-foreground">
+                  Selected customer ID: <span className="font-mono">{selectedCustomer.id}</span> ·{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCustomer(null)
+                      handleCustomerSelect(null)
+                    }}
+                    className="text-xs text-danger underline underline-offset-4 hover:text-danger/80"
+                  >
+                    Clear selection
+                  </button>
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label>Email</Label>
