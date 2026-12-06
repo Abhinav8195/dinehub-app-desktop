@@ -24,7 +24,7 @@ type SystemPrinter = {
 }
 
 const VIRTUAL_PRINTER = /pdf|xps|onenote|fax|document\s*writer|print\s*to|microsoft\s*print|preview/i
-const THERMAL_HINT = /thermal|receipt|pos|epson|tm-|star\s|tvs|rongta|xprinter|gprinter|bixolon|citizen|tsp|rp-|printer\s*80|printer\s*58|80mm|58mm/i
+const THERMAL_HINT = /thermal|receipt|pos\b|pos[-_\s]?\d|epson|tm[-_\s]?[a-z0-9]|star\s|tvs|rongta|xprinter|xp[-_\s]?\d|gprinter|gp[-_\s]?\d|bixolon|citizen|tsp\d*|rp[-_\s]?\d|zj[-_\s]?\d|mtp[-_\s]?|hoin|everycom|rugtek|seiko|munbyn|rollo|printer\s*80|printer\s*58|80mm|58mm/i
 const OFFLINE_HINT = /looking for printer|unable to locate|not responding|offline|unreachable|timed out|connection refused|destination unreachable/i
 
 function isPhysicalPrinter(printer: SystemPrinter) {
@@ -196,15 +196,11 @@ async function waitForCupsJobProgress(queue: string, jobId: string, timeoutMs = 
   )
 }
 
-async function printPdfViaCups(pdfPath: string, queue: string): Promise<void> {
-  const { stdout, stderr } = await execFileAsync('lp', [
-    '-d', queue,
-    '-n', '1',
-    '-o', 'fit-to-page',
-    '-o', 'media=A4',
-    '-t', `DiningHub-${Date.now()}`,
-    pdfPath,
-  ], { timeout: 20_000 })
+async function printPdfViaCups(pdfPath: string, queue: string, isThermal = false): Promise<void> {
+  const lpArgs = isThermal
+    ? ['-d', queue, '-n', '1', '-t', `DiningHub-${Date.now()}`, pdfPath]
+    : ['-d', queue, '-n', '1', '-o', 'fit-to-page', '-o', 'media=A4', '-t', `DiningHub-${Date.now()}`, pdfPath]
+  const { stdout, stderr } = await execFileAsync('lp', lpArgs, { timeout: 20_000 })
 
   const combined = `${stdout}\n${stderr}`
   const match = combined.match(/request id is\s+(\S+)/i)
@@ -237,13 +233,24 @@ Start-Process -FilePath $path -Verb PrintTo -ArgumentList $printer -WindowStyle 
 async function printViaPdfPipeline(
   win: BrowserWindow,
   target: SystemPrinter,
+  isThermal = false,
 ): Promise<void> {
-  const pdf = await win.webContents.printToPDF({
-    printBackground: true,
-    landscape: false,
-    pageSize: 'A4',
-    margins: { marginType: 'printableArea' },
-  })
+  const pdf = await win.webContents.printToPDF(
+    isThermal
+      ? {
+          printBackground: true,
+          landscape: false,
+          // printToPDF expects inches (80mm x 297mm)
+          pageSize: { width: 80 / 25.4, height: 297 / 25.4 },
+          margins: { marginType: 'none' },
+        }
+      : {
+          printBackground: true,
+          landscape: false,
+          pageSize: 'A4',
+          margins: { marginType: 'printableArea' },
+        },
+  )
 
   const pdfPath = join(tmpdir(), `dininghub-print-${randomUUID()}.pdf`)
   await writeFile(pdfPath, pdf)
@@ -251,8 +258,8 @@ async function printViaPdfPipeline(
   try {
     if (process.platform === 'darwin' || process.platform === 'linux') {
       const queue = await resolveCupsQueue(target)
-      console.log('[print] CUPS queue resolved', { electron: target.name, queue })
-      await printPdfViaCups(pdfPath, queue)
+      console.log('[print] CUPS queue resolved', { electron: target.name, queue, isThermal })
+      await printPdfViaCups(pdfPath, queue, isThermal)
       return
     }
     if (process.platform === 'win32') {
@@ -269,24 +276,57 @@ async function printViaPdfPipeline(
   }
 }
 
-function buildSilentOpts(target: SystemPrinter): Electron.WebContentsPrintOptions {
+export function isThermalPrinter(target: SystemPrinter): boolean {
+  return THERMAL_HINT.test(`${target.name} ${target.displayName ?? ''}`)
+}
+
+export function buildSilentOpts(
+  target: SystemPrinter,
+  options: { usePrinterDefault?: boolean } = {},
+): Electron.WebContentsPrintOptions {
+  const thermal = isThermalPrinter(target)
   const opts: Electron.WebContentsPrintOptions = {
     silent: true,
     printBackground: true,
     deviceName: target.name,
     copies: 1,
-    color: true,
-    margins: { marginType: 'printableArea' },
+    color: !thermal,
+    margins: thermal ? { marginType: 'none' } : { marginType: 'printableArea' },
     scaleFactor: 100,
   }
-  if (THERMAL_HINT.test(`${target.name} ${target.displayName ?? ''}`)) {
+  if (thermal && !options.usePrinterDefault) {
     opts.pageSize = { width: 80_000, height: 297_000 }
-    opts.margins = { marginType: 'none' }
   } else {
     ;(opts as Electron.WebContentsPrintOptions & { usePrinterDefaultPageSize?: boolean })
       .usePrinterDefaultPageSize = true
   }
   return opts
+}
+
+const THERMAL_PRINT_CSS = `<style id="dininghub-thermal-print-css">
+@media print {
+  @page { margin: 0; size: 80mm 297mm; }
+  html, body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    width: 80mm !important;
+    max-width: 80mm !important;
+    -webkit-print-color-adjust: exact;
+  }
+}
+</style>`
+
+export function normalizeThermalHtml(html: string): string {
+  // Preserve explicit 58mm kitchen tickets; normalize 80mm/receipt HTML for Chromium print.
+  if (/\b(55|58)mm\b/i.test(html)) return html
+  const normalized = html.replace(/@page\s*\{[^}]*80mm\s+auto[^}]*\}/gi, '@page { margin: 0; size: 80mm 297mm; }')
+  if (normalized.includes('dininghub-thermal-print-css')) return normalized
+  if (/<\/head>/i.test(normalized)) {
+    return normalized.replace(/<\/head>/i, `${THERMAL_PRINT_CSS}</head>`)
+  }
+  return `${THERMAL_PRINT_CSS}${normalized}`
 }
 
 function runElectronSilent(win: BrowserWindow, opts: Electron.WebContentsPrintOptions, timeoutMs: number): Promise<void> {
@@ -321,12 +361,12 @@ export async function printHtmlDocument(
   options: PrintHtmlOptions = {},
 ): Promise<void> {
   const file = join(tmpdir(), `dininghub-${kind}-${randomUUID()}.html`)
-  await writeFile(file, html, 'utf8')
+  await writeFile(file, normalizeThermalHtml(html), 'utf8')
 
   const win = new BrowserWindow({
     show: false,
     skipTaskbar: true,
-    width: 420,
+    width: 320,
     height: 800,
     autoHideMenuBar: true,
     webPreferences: { sandbox: false },
@@ -370,10 +410,12 @@ export async function printHtmlDocument(
       )
     }
 
+    const thermal = isThermalPrinter(target)
+
     // 1) macOS/Linux: PDF → CUPS `lp` (works with HP Smart Tank when Electron silent hangs).
     if (process.platform === 'darwin' || process.platform === 'linux') {
       try {
-        await printViaPdfPipeline(win, target)
+        await printViaPdfPipeline(win, target, thermal)
         console.log('[print] CUPS/PDF print confirmed for', target.name)
         return
       } catch (cupsError) {
@@ -388,6 +430,7 @@ export async function printHtmlDocument(
     }
 
     // 2) Electron silent print (Windows primary / Unix fallback).
+    // Some thermal drivers reject explicit 80x297mm pageSize; retry with driver default page size.
     try {
       await runElectronSilent(win, buildSilentOpts(target), 10_000)
       await new Promise((resolve) => setTimeout(resolve, 1_000))
@@ -396,12 +439,24 @@ export async function printHtmlDocument(
       const message = silentError instanceof Error ? silentError.message : String(silentError)
       console.warn('[print] silent failed', message)
       errors.push(`Silent: ${message}`)
+
+      if (thermal && message !== 'Print cancelled') {
+        try {
+          await runElectronSilent(win, buildSilentOpts(target, { usePrinterDefault: true }), 10_000)
+          await new Promise((resolve) => setTimeout(resolve, 1_000))
+          return
+        } catch (retryError) {
+          const retryMessage = retryError instanceof Error ? retryError.message : String(retryError)
+          console.warn('[print] silent default-pageSize retry failed', retryMessage)
+          errors.push(`Silent (default): ${retryMessage}`)
+        }
+      }
     }
 
     // 3) Windows PDF PrintTo fallback.
     if (process.platform === 'win32') {
       try {
-        await printViaPdfPipeline(win, target)
+        await printViaPdfPipeline(win, target, thermal)
         return
       } catch (winError) {
         const message = winError instanceof Error ? winError.message : String(winError)
