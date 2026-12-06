@@ -50,7 +50,7 @@ export function HeaderPrinterSelects() {
                 ? 'Checking…'
                 : connected
                   ? (receiptPrinterName || printerName || 'Printer')
-                  : 'Connect printer'}
+                  : 'No printer'}
             </span>
           </Button>
         </TooltipTrigger>
@@ -61,7 +61,7 @@ export function HeaderPrinterSelects() {
               ? lastError
               : connected
                 ? `${label} — click to change`
-                : 'Click to select thermal printer'}
+                : 'No printer saved — click to connect'}
         </TooltipContent>
       </Tooltip>
       <ConnectPrinterDialog open={open} onOpenChange={setOpen} />

@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { RootState } from '@/store'
 import { useNavigate } from 'react-router-dom'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts'
-import { BadgePercent, Ban, CircleDollarSign, Receipt, RefreshCw, RotateCcw, ShoppingBag, TrendingUp, UserPlus, Users } from 'lucide-react'
+import { BadgePercent, Ban, Banknote, CircleDollarSign, Receipt, RefreshCw, RotateCcw, ShoppingBag, Smartphone, TrendingUp, UserPlus, Users } from 'lucide-react'
 import { ordersApi } from '@/api/orders.api'
 import { branchesApi } from '@/api/phase1.api'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -22,7 +22,7 @@ import { CHART_COLORS } from '@/constants/brand'
 import { formatCurrency, formatDateTime, formatPercent, formatRelativeTime } from '@/lib/utils'
 import { getDateRange, labelize, normalize, previousRange, toLocalYmd, type DatePreset } from '@/features/orders/order-utils'
 import { OrderStatusBadge } from '@/features/orders/components/OrderStatusBadge'
-import { aggregateSales, groupRevenue, hourlyOrders, itemRankings, percentChange, salesSeries } from '@/features/orders/sales-utils'
+import { aggregateSales, groupRevenue, hourlyOrders, itemRankings, paymentCollectionGroups, percentChange, salesSeries } from '@/features/orders/sales-utils'
 
 const COLORS = [CHART_COLORS.primary, CHART_COLORS.success, '#f59e0b', '#6366f1', '#64748b', '#ef4444']
 
@@ -95,6 +95,7 @@ export default function AnalyticsPage() {
   const byStatus = useMemo(() => { const counts = new Map<string, number>(); orders.forEach((order) => { const key = normalize(order.status) || 'unknown'; counts.set(key, (counts.get(key) ?? 0) + 1) }); return [...counts].map(([name, value]) => ({ name, value })) }, [orders])
   const byType = useMemo(() => groupRevenue(orders, (order) => order.type), [orders])
   const byPayment = useMemo(() => groupRevenue(orders, (order) => order.paymentMethod), [orders])
+  const byCollection = useMemo(() => paymentCollectionGroups(orders), [orders])
   const rankings = useMemo(() => itemRankings(orders), [orders])
   const hours = useMemo(() => hourlyOrders(orders), [orders])
   const lastUpdated = currentQuery.dataUpdatedAt
@@ -127,11 +128,18 @@ export default function AnalyticsPage() {
           <Metric title="Discounts" value={formatCurrency(metrics.discounts)} change={percentChange(metrics.discounts, previousMetrics.discounts)} icon={BadgePercent} help="Order and voucher discounts applied." inverse />
           <Metric title="New customers" value={metrics.newCustomers.toLocaleString()} change={percentChange(metrics.newCustomers, previousMetrics.newCustomers)} icon={UserPlus} help="Identified customers with one order in the selected dataset." />
           <Metric title="Returning customers" value={metrics.returningCustomers.toLocaleString()} change={percentChange(metrics.returningCustomers, previousMetrics.returningCustomers)} icon={Users} help="Identified customers with multiple orders in the selected dataset." />
+          <Metric title="Cash collected" value={formatCurrency(metrics.cashCollected)} change={percentChange(metrics.cashCollected, previousMetrics.cashCollected)} icon={Banknote} help={`Cash payments collected · ${metrics.cashOrders} orders`} />
+          <Metric title="Online payments" value={formatCurrency(metrics.onlineCollected)} change={percentChange(metrics.onlineCollected, previousMetrics.onlineCollected)} icon={Smartphone} help={`UPI, card, wallet & online payments collected · ${metrics.onlineOrders} orders`} />
         </div></TooltipProvider>
 
         <div className="grid gap-5 xl:grid-cols-2"><ChartCard title="Sales over time"><ResponsiveContainer width="100%" height={280}><AreaChart data={series}><defs><linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={CHART_COLORS.primary} stopOpacity={0.35}/><stop offset="95%" stopColor={CHART_COLORS.primary} stopOpacity={0}/></linearGradient></defs><CartesianGrid strokeDasharray="3 3" className="stroke-border"/><XAxis dataKey="name"/><YAxis tickFormatter={(value) => `₹${Math.round(value/1000)}k`}/><ChartTooltip formatter={(value: number) => formatCurrency(value)}/><Area type="monotone" dataKey="sales" stroke={CHART_COLORS.primary} fill="url(#salesFill)" strokeWidth={2}/></AreaChart></ResponsiveContainer></ChartCard>
           <ChartCard title="Peak ordering hours"><ResponsiveContainer width="100%" height={280}><BarChart data={hours}><CartesianGrid strokeDasharray="3 3" className="stroke-border"/><XAxis dataKey="hour" interval={2}/><YAxis allowDecimals={false}/><ChartTooltip/><Bar dataKey="orders" fill={CHART_COLORS.primary} radius={[5,5,0,0]}/></BarChart></ResponsiveContainer></ChartCard></div>
-        <div className="grid gap-5 lg:grid-cols-3"><Donut title="Orders by status" data={byStatus} currency={false}/><Donut title="Revenue by order type" data={byType} currency/><Donut title="Revenue by payment method" data={byPayment} currency/></div>
+        <div className="grid gap-5 lg:grid-cols-4">
+          <Donut title="Orders by status" data={byStatus} currency={false}/>
+          <Donut title="Revenue by order type" data={byType} currency/>
+          <Donut title="Cash vs Online collected" data={byCollection} currency/>
+          <Donut title="Revenue by payment method" data={byPayment} currency/>
+        </div>
 
         <div className="grid gap-5 xl:grid-cols-2"><Ranking title="Top-selling items" items={rankings.slice(0, 8)} /><Ranking title="Least-selling items" items={[...rankings].reverse().slice(0, 8)} /></div>
         <Card><CardHeader><CardTitle className="text-base">Recent orders</CardTitle></CardHeader><CardContent className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Order</TableHead><TableHead>Customer</TableHead><TableHead>Placed</TableHead><TableHead>Type</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Total</TableHead></TableRow></TableHeader><TableBody>{orders.slice(0, 8).map((order) => <TableRow key={order.id}><TableCell className="font-medium">{order.orderNumber}</TableCell><TableCell>{order.customer?.name || 'Walk-in'}</TableCell><TableCell>{formatDateTime(order.createdAt)}</TableCell><TableCell>{labelize(order.type)}</TableCell><TableCell><OrderStatusBadge status={order.status}/></TableCell><TableCell className="text-right font-semibold">{formatCurrency(order.total)}</TableCell></TableRow>)}</TableBody></Table></CardContent></Card>

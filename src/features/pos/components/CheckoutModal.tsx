@@ -24,7 +24,7 @@ import { enqueueSync, isNetworkFailure } from '@/lib/offline'
 import { CustomerAutocomplete } from '@/components/pos/CustomerAutocomplete'
 import type { PosCustomer } from '@/api/types/pos.types'
 
-type PayMethod = 'CASH' | 'CARD' | 'UPI' | 'SPLIT' | 'DUE' | 'OTHER'
+type PayMethod = 'CASH' | 'CARD' | 'UPI' | 'ONLINE' | 'SPLIT' | 'DUE' | 'OTHER'
 
 interface CheckoutModalProps {
   open: boolean
@@ -484,6 +484,7 @@ export function CheckoutModal({
     { id: 'CASH', label: 'Cash' },
     { id: 'CARD', label: 'Card' },
     { id: 'UPI', label: 'UPI' },
+    { id: 'ONLINE', label: 'Online' },
     { id: 'DUE', label: 'Due' },
     { id: 'SPLIT', label: 'Split' },
   ]

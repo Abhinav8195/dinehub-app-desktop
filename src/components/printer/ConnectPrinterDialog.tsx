@@ -51,8 +51,7 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
     refresh,
     setPreferredPrinter,
     status,
-    lastError,
-  } = usePrinterStatus(30_000)
+  } = usePrinterStatus()
   const [receiptSelected, setReceiptSelected] = useState('')
   const [kitchenSelected, setKitchenSelected] = useState('')
   const [saving, setSaving] = useState(false)
@@ -70,15 +69,10 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
 
   useEffect(() => {
     if (!open) return
-    setReceiptSelected(receiptPrinterName || physicalPrinters[0]?.name || '')
-    if (showKitchenPrinter) {
-      setKitchenSelected(kitchenPrinterName || receiptPrinterName || physicalPrinters[0]?.name || '')
-    }
-  }, [open, receiptPrinterName, kitchenPrinterName, physicalPrinters, showKitchenPrinter])
-
-  useEffect(() => {
-    if (lastError) setError(lastError)
-  }, [lastError])
+    // Prefill from saved preference only — do not auto-pick OS default as "connected".
+    setReceiptSelected(receiptPrinterName || '')
+    setKitchenSelected(showKitchenPrinter ? (kitchenPrinterName || '') : '')
+  }, [open, receiptPrinterName, kitchenPrinterName, showKitchenPrinter])
 
   const options = useMemo(() => {
     const byName = new Map<string, SystemPrinter>()
@@ -93,7 +87,6 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
     setError(null)
     try {
       await refresh()
-      toast.success('Printer list refreshed')
     } catch (err) {
       const message = errorMessage(err, 'Could not refresh printers')
       setError(message)
@@ -116,18 +109,45 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
       if (!window.electronAPI?.print?.setPreferredPrinter) {
         throw new Error('Printer connect is only available in the DiningHub desktop app')
       }
+      const receiptChanged = receiptSelected !== (receiptPrinterName || '')
+      const kitchenChanged = showKitchenPrinter
+        && Boolean(kitchenSelected)
+        && kitchenSelected !== (kitchenPrinterName || '')
+
       await setPreferredPrinter(receiptSelected, 'receipt')
       if (showKitchenPrinter && kitchenSelected) {
         await setPreferredPrinter(kitchenSelected, 'kitchen')
       }
-      toast.success(
-        showKitchenPrinter && kitchenSelected
-          ? `Printers connected · Bill: ${receiptSelected} · Kitchen: ${kitchenSelected}`
-          : `POS bill printer connected · ${receiptSelected}`,
-      )
+
+      if (receiptChanged || kitchenChanged) {
+        toast.success(
+          showKitchenPrinter && kitchenSelected
+            ? `Printer saved · Bill: ${receiptSelected}${kitchenSelected ? ` · Kitchen: ${kitchenSelected}` : ''}`
+            : `POS bill printer saved · ${receiptSelected}`,
+        )
+      }
       onOpenChange(false)
     } catch (err) {
       const message = errorMessage(err, 'Could not connect printer')
+      setError(message)
+      toast.error(message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDisconnect = async () => {
+    setSaving(true)
+    setError(null)
+    try {
+      await setPreferredPrinter(null, 'receipt')
+      await setPreferredPrinter(null, 'kitchen')
+      setReceiptSelected('')
+      setKitchenSelected('')
+      toast.success('Printer disconnected')
+      onOpenChange(false)
+    } catch (err) {
+      const message = errorMessage(err, 'Could not disconnect printer')
       setError(message)
       toast.error(message)
     } finally {
@@ -142,6 +162,7 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
       toast.error(message)
       return
     }
+    if (testing) return
     setTesting(true)
     setError(null)
     try {
@@ -152,10 +173,19 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
       if (showKitchenPrinter && kitchenSelected) {
         await setPreferredPrinter(kitchenSelected, 'kitchen')
       }
-      await printReceiptHtml(buildTestHtml(), { deviceName: receiptSelected, silent: true, role: 'receipt' })
-      toast.success('Test print sent — check the POS bill thermal printer')
+      // macOS uses CUPS/PDF under the hood — keep a hard cap so UI never sticks.
+      await printReceiptHtml(buildTestHtml(), {
+        deviceName: receiptSelected,
+        silent: true,
+        role: 'receipt',
+        timeoutMs: 30_000,
+      })
+      toast.success('Test print sent — check the printer for paper output')
     } catch (err) {
-      const message = errorMessage(err, 'Test print failed — check cable, power, and printer driver')
+      const message = errorMessage(
+        err,
+        'Test print failed. Printer may be offline — turn it ON, same Wi‑Fi as this Mac, then retry. (Epson driver not needed for HP AirPrint.)',
+      )
       setError(message)
       toast.error(message)
     } finally {
@@ -164,7 +194,17 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
+          setTesting(false)
+          setSaving(false)
+          setRefreshing(false)
+        }
+        onOpenChange(next)
+      }}
+    >
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -173,8 +213,8 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
           </DialogTitle>
           <DialogDescription>
             {showKitchenPrinter
-              ? 'Choose POS bill printer and kitchen/KDS printer for this PC.'
-              : 'Choose the thermal printer used for POS bill / receipt prints.'}
+              ? 'Save POS bill and kitchen printers. Printer must be ON and on the same Wi‑Fi — detected ≠ online.'
+              : 'Save the POS bill printer. Printer must be ON and on the same Wi‑Fi — detected ≠ online.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -188,7 +228,7 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
 
           <div className="space-y-2">
             <Label>POS bill printer</Label>
-            <Select value={receiptSelected} onValueChange={(value) => { setReceiptSelected(value); setError(null) }} disabled={!options.length}>
+            <Select value={receiptSelected || undefined} onValueChange={(value) => { setReceiptSelected(value); setError(null) }} disabled={!options.length}>
               <SelectTrigger aria-label="POS bill printer">
                 <SelectValue placeholder={status === 'checking' ? 'Detecting printers…' : 'Select POS bill printer'} />
               </SelectTrigger>
@@ -206,7 +246,7 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
           {showKitchenPrinter && (
             <div className="space-y-2">
               <Label>Kitchen / KDS printer</Label>
-              <Select value={kitchenSelected} onValueChange={(value) => { setKitchenSelected(value); setError(null) }} disabled={!options.length}>
+              <Select value={kitchenSelected || undefined} onValueChange={(value) => { setKitchenSelected(value); setError(null) }} disabled={!options.length}>
                 <SelectTrigger aria-label="Kitchen KDS printer">
                   <SelectValue placeholder={status === 'checking' ? 'Detecting printers…' : 'Select kitchen printer'} />
                 </SelectTrigger>
@@ -219,24 +259,28 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">
-                Shown because Kitchen / KDS is enabled for this restaurant.
-              </p>
             </div>
           )}
 
           <p className="text-xs text-muted-foreground">
             {options.length
-              ? `${options.length} physical printer${options.length === 1 ? '' : 's'} found on this PC`
-              : 'No physical printer found. Install the thermal printer in Windows/macOS Printers settings, then click Refresh.'}
+              ? `${options.length} printer${options.length === 1 ? '' : 's'} available on this PC — select and Save to connect`
+              : 'No physical printer found. Install the printer in Windows/macOS settings, then click Refresh.'}
           </p>
         </div>
 
         <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-between">
-          <Button type="button" variant="outline" size="sm" onClick={() => void handleRefresh()} disabled={refreshing}>
-            {refreshing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
-            Refresh
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => void handleRefresh()} disabled={refreshing}>
+              {refreshing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
+              Refresh
+            </Button>
+            {(receiptPrinterName || kitchenPrinterName) && (
+              <Button type="button" variant="ghost" size="sm" className="text-destructive" onClick={() => void handleDisconnect()} disabled={saving}>
+                Disconnect
+              </Button>
+            )}
+          </div>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => void handleTest()} disabled={!receiptSelected || testing}>
               {testing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Printer className="mr-1.5 h-3.5 w-3.5" />}
@@ -244,7 +288,7 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
             </Button>
             <Button type="button" onClick={() => void handleConnect()} disabled={!receiptSelected || saving}>
               {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <PlugZap className="mr-1.5 h-3.5 w-3.5" />}
-              Connect
+              Save
             </Button>
           </div>
         </DialogFooter>

@@ -540,10 +540,12 @@ function SalesSummaryView({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <StatCard title="Total Sales" value={revenue} format="currency" icon={<BarChart3 className="h-5 w-5" />} />
         <StatCard title="Net Sales" value={metrics.netSales} format="currency" icon={<TrendingUp className="h-5 w-5" />} />
         <StatCard title="Total Orders" value={orderCount} format="number" icon={<BarChart3 className="h-5 w-5" />} />
+        <StatCard title="Cash collected" value={metrics.cashCollected} format="currency" icon={<BarChart3 className="h-5 w-5" />} />
+        <StatCard title="Online payments" value={metrics.onlineCollected} format="currency" icon={<TrendingUp className="h-5 w-5" />} />
         <StatCard title="GST Collected" value={gst || metrics.grossSales * 0} format="currency" icon={<BarChart3 className="h-5 w-5" />} />
       </div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 
 export type PrinterStatus = 'checking' | 'connected' | 'offline'
 export type PrinterRole = 'receipt' | 'kitchen'
@@ -11,6 +11,16 @@ export type SystemPrinter = {
   preferred?: boolean
   preferredReceipt?: boolean
   preferredKitchen?: boolean
+}
+
+type PrinterSnapshot = {
+  status: PrinterStatus
+  printerName: string | null
+  printers: SystemPrinter[]
+  receiptPrinterName: string | null
+  kitchenPrinterName: string | null
+  lastError: string | null
+  updatedAt: number
 }
 
 const VIRTUAL_PRINTER = /pdf|xps|onenote|fax|document\s*writer|print\s*to|microsoft\s*print|preview/i
@@ -60,121 +70,160 @@ async function readPreferredPair(): Promise<{ receipt: string | null; kitchen: s
 
 function findNamed(physical: SystemPrinter[], name: string | null) {
   if (!name) return undefined
-  return physical.find((p) => p.name === name || p.displayName === name)
+  const want = name.trim().toLowerCase()
+  return physical.find((p) => {
+    const n = (p.name || '').trim().toLowerCase()
+    const d = (p.displayName || '').trim().toLowerCase()
+    return n === want || d === want
+  })
 }
 
-/** Polls OS printers via Electron; tracks POS bill + kitchen/KDS preferences separately. */
-export function usePrinterStatus(pollMs = 15_000) {
-  const [status, setStatus] = useState<PrinterStatus>('checking')
-  const [printerName, setPrinterName] = useState<string | null>(null)
-  const [printers, setPrinters] = useState<SystemPrinter[]>([])
-  const [receiptPrinterName, setReceiptPrinterName] = useState<string | null>(null)
-  const [kitchenPrinterName, setKitchenPrinterName] = useState<string | null>(null)
-  const [lastError, setLastError] = useState<string | null>(null)
+const listeners = new Set<() => void>()
+let snapshot: PrinterSnapshot = {
+  status: 'checking',
+  printerName: null,
+  printers: [],
+  receiptPrinterName: null,
+  kitchenPrinterName: null,
+  lastError: null,
+  updatedAt: 0,
+}
+let refreshInFlight: Promise<void> | null = null
+let pollTimer: number | null = null
+let subscriberCount = 0
+const POLL_MS = 60_000
 
-  const refresh = useCallback(async () => {
+function emit() {
+  for (const listener of listeners) listener()
+}
+
+function setSnapshot(next: Partial<PrinterSnapshot>) {
+  snapshot = { ...snapshot, ...next, updatedAt: Date.now() }
+  emit()
+}
+
+async function refreshPrinterStore(force = false): Promise<void> {
+  if (refreshInFlight) return refreshInFlight
+  if (!force && Date.now() - snapshot.updatedAt < 2_000) return
+
+  refreshInFlight = (async () => {
     try {
       if (!window.electronAPI?.print?.getPrinters) {
-        setPrinters([])
-        setReceiptPrinterName(null)
-        setKitchenPrinterName(null)
-        setStatus('offline')
-        setPrinterName(null)
-        setLastError('Printer detection needs the DiningHub desktop app')
+        setSnapshot({
+          printers: [],
+          receiptPrinterName: null,
+          kitchenPrinterName: null,
+          status: 'offline',
+          printerName: null,
+          lastError: 'Printer detection needs the DiningHub desktop app',
+        })
         return
       }
 
       const [list, preferred] = await Promise.all([detectPrinters(), readPreferredPair()])
-      setPrinters(list)
-      setReceiptPrinterName(preferred.receipt)
-      setKitchenPrinterName(preferred.kitchen)
-      setLastError(null)
-
       const physical = list.filter(isPhysicalPrinter)
       const receiptPrinter = findNamed(physical, preferred.receipt)
       const kitchenPrinter = findNamed(physical, preferred.kitchen)
-      const fallback = physical.find((p) => p.isDefault) ?? physical[0]
-      const active = receiptPrinter ?? kitchenPrinter ?? fallback
 
+      let lastError: string | null = null
       if (preferred.receipt && !receiptPrinter) {
-        setLastError(`POS bill printer "${preferred.receipt}" was not found. Select it again in the header.`)
+        lastError = `Saved POS bill printer "${preferred.receipt}" was not found. Reconnect it.`
       } else if (preferred.kitchen && !kitchenPrinter) {
-        setLastError(`Kitchen/KDS printer "${preferred.kitchen}" was not found. Select it again in the header.`)
+        lastError = `Saved kitchen printer "${preferred.kitchen}" was not found. Reconnect it.`
       }
 
-      if (active) {
-        setStatus('connected')
-        setPrinterName(printerLabel(receiptPrinter ?? kitchenPrinter ?? active))
-      } else {
-        setStatus('offline')
-        setPrinterName(null)
-        if (!list.length) {
-          setLastError('No printers found on this PC. Install the thermal printer driver first.')
-        } else if (!physical.length) {
-          setLastError('Only PDF / virtual printers found. Connect a real thermal printer.')
-        }
-      }
+      // Connected ONLY when user has explicitly saved a preferred printer that is still present.
+      // Do NOT auto-claim the OS default printer as "connected".
+      const explicitlyConnected = Boolean(receiptPrinter || kitchenPrinter)
+      const labelPrinter = receiptPrinter ?? kitchenPrinter ?? null
+
+      setSnapshot({
+        printers: list,
+        receiptPrinterName: preferred.receipt,
+        kitchenPrinterName: preferred.kitchen,
+        lastError,
+        status: explicitlyConnected ? 'connected' : 'offline',
+        printerName: labelPrinter ? printerLabel(labelPrinter) : null,
+      })
     } catch (error) {
-      setStatus('offline')
-      setPrinterName(null)
-      setLastError(error instanceof Error ? error.message : 'Could not detect printers')
+      setSnapshot({
+        status: 'offline',
+        printerName: null,
+        lastError: error instanceof Error ? error.message : 'Could not detect printers',
+      })
       throw error
+    } finally {
+      refreshInFlight = null
     }
+  })()
+
+  return refreshInFlight
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  subscriberCount += 1
+  if (subscriberCount === 1) {
+    void refreshPrinterStore(true)
+    pollTimer = window.setInterval(() => {
+      void refreshPrinterStore(true)
+    }, POLL_MS)
+    window.addEventListener('focus', onWindowFocus)
+  }
+  return () => {
+    listeners.delete(listener)
+    subscriberCount = Math.max(0, subscriberCount - 1)
+    if (subscriberCount === 0) {
+      if (pollTimer != null) window.clearInterval(pollTimer)
+      pollTimer = null
+      window.removeEventListener('focus', onWindowFocus)
+    }
+  }
+}
+
+function onWindowFocus() {
+  void refreshPrinterStore(true)
+}
+
+function getSnapshot() {
+  return snapshot
+}
+
+/** Shared printer status — one OS poll for the whole app, no fake auto-connect. */
+export function usePrinterStatus(_pollMs = 60_000) {
+  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+
+  const refresh = useCallback(async () => {
+    await refreshPrinterStore(true)
   }, [])
 
-  useEffect(() => {
-    let cancelled = false
-
-    const run = async () => {
-      try {
-        await refresh()
-      } catch {
-        // lastError already set
-      }
-      if (cancelled) return
-    }
-
-    void run()
-    const timer = window.setInterval(() => void run(), pollMs)
-    const onFocus = () => void run()
-    window.addEventListener('focus', onFocus)
-
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-      window.removeEventListener('focus', onFocus)
-    }
-  }, [pollMs, refresh])
-
   const setPreferredPrinter = useCallback(async (name: string | null, role: PrinterRole = 'receipt') => {
-    try {
-      if (!window.electronAPI?.print?.setPreferredPrinter) {
-        throw new Error('Printer connect is only available in the DiningHub desktop app')
-      }
-      const saved = await window.electronAPI.print.setPreferredPrinter(name, role)
-      if (role === 'kitchen') setKitchenPrinterName(saved)
-      else setReceiptPrinterName(saved)
-      setLastError(null)
-      await refresh()
-      return saved
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Could not save printer'
-      setLastError(message)
-      throw error instanceof Error ? error : new Error(message)
+    if (!window.electronAPI?.print?.setPreferredPrinter) {
+      throw new Error('Printer connect is only available in the DiningHub desktop app')
     }
-  }, [refresh])
+    const current = role === 'kitchen' ? snapshot.kitchenPrinterName : snapshot.receiptPrinterName
+    const next = name?.trim() || null
+    // Avoid redundant writes/toasts when the same printer is already saved.
+    if ((current || null) === next) {
+      await refreshPrinterStore(true)
+      return next
+    }
+    const saved = await window.electronAPI.print.setPreferredPrinter(name, role)
+    await refreshPrinterStore(true)
+    return saved
+  }, [])
 
   return {
-    status,
-    printerName,
-    preferredName: receiptPrinterName,
-    receiptPrinterName,
-    kitchenPrinterName,
-    printers,
-    physicalPrinters: printers.filter(isPhysicalPrinter),
-    connected: status === 'connected',
-    offline: status === 'offline',
-    lastError,
+    status: state.status,
+    printerName: state.printerName,
+    preferredName: state.receiptPrinterName,
+    receiptPrinterName: state.receiptPrinterName,
+    kitchenPrinterName: state.kitchenPrinterName,
+    printers: state.printers,
+    physicalPrinters: state.printers.filter(isPhysicalPrinter),
+    connected: state.status === 'connected',
+    offline: state.status === 'offline',
+    lastError: state.lastError,
     refresh,
     setPreferredPrinter,
   }

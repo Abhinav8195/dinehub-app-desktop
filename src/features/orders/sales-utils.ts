@@ -5,6 +5,37 @@ export interface SalesMetrics {
   grossSales: number; netSales: number; totalOrders: number; averageOrderValue: number
   completedOrders: number; cancelledOrders: number; refunds: number; discounts: number
   newCustomers: number; returningCustomers: number
+  /** Cash tender collected (non-cancelled paid orders). */
+  cashCollected: number
+  /** Digital / online payments collected: UPI, card, wallet, online, etc. */
+  onlineCollected: number
+  /** Remaining collected amount (split, due, gift-card, unspecified…). */
+  otherCollected: number
+  onlineOrders: number
+  cashOrders: number
+}
+
+function paymentBucket(method: string | null | undefined): 'cash' | 'online' | 'other' {
+  const key = normalize(method)
+  if (!key || key === 'not-specified' || key === 'due') return 'other'
+  if (key === 'cash') return 'cash'
+  if (
+    key === 'upi'
+    || key === 'card'
+    || key === 'wallet'
+    || key === 'online'
+    || key.includes('upi')
+    || key.includes('card')
+    || key.includes('online')
+    || key.includes('wallet')
+    || key.includes('razorpay')
+    || key.includes('paytm')
+    || key.includes('phonepe')
+    || key.includes('gpay')
+  ) {
+    return 'online'
+  }
+  return 'other'
 }
 
 export function aggregateSales(orders: PosOrder[]): SalesMetrics {
@@ -15,6 +46,26 @@ export function aggregateSales(orders: PosOrder[]): SalesMetrics {
   const netSales = valid.reduce((sum, order) => sum + order.total, 0) - refunds
   const customers = new Map<string, number>()
   orders.forEach((order) => { if (order.customer?.id) customers.set(order.customer.id, (customers.get(order.customer.id) ?? 0) + 1) })
+
+  let cashCollected = 0
+  let onlineCollected = 0
+  let otherCollected = 0
+  let cashOrders = 0
+  let onlineOrders = 0
+  for (const order of valid) {
+    const amount = Number(order.total || 0)
+    const bucket = paymentBucket(order.paymentMethod)
+    if (bucket === 'cash') {
+      cashCollected += amount
+      cashOrders += 1
+    } else if (bucket === 'online') {
+      onlineCollected += amount
+      onlineOrders += 1
+    } else {
+      otherCollected += amount
+    }
+  }
+
   return {
     grossSales, netSales, totalOrders: orders.length,
     averageOrderValue: valid.length ? netSales / valid.length : 0,
@@ -23,7 +74,22 @@ export function aggregateSales(orders: PosOrder[]): SalesMetrics {
     refunds, discounts,
     newCustomers: [...customers.values()].filter((count) => count === 1).length,
     returningCustomers: [...customers.values()].filter((count) => count > 1).length,
+    cashCollected,
+    onlineCollected,
+    otherCollected,
+    cashOrders,
+    onlineOrders,
   }
+}
+
+/** Revenue buckets for Cash vs Online (digital) vs Other — used by charts. */
+export function paymentCollectionGroups(orders: PosOrder[]) {
+  const metrics = aggregateSales(orders)
+  return [
+    { name: 'cash', value: metrics.cashCollected },
+    { name: 'online', value: metrics.onlineCollected },
+    { name: 'other', value: metrics.otherCollected },
+  ].filter((row) => row.value > 0)
 }
 
 export function percentChange(current: number, previous: number) {

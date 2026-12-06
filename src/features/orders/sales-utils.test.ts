@@ -17,6 +17,18 @@ describe('sales aggregation', () => {
     expect(metrics.netSales).toBe(95)
     expect(metrics.refunds).toBe(95)
   })
+  it('splits cash vs online payment collections', () => {
+    const metrics = aggregateSales([
+      makeOrder({ paymentMethod: 'CASH', total: 100, status: 'COMPLETED' }),
+      makeOrder({ paymentMethod: 'UPI', total: 80, status: 'COMPLETED' }),
+      makeOrder({ paymentMethod: 'ONLINE', total: 50, status: 'COMPLETED' }),
+      makeOrder({ paymentMethod: 'CASH', total: 40, status: 'CANCELLED' }),
+    ])
+    expect(metrics.cashCollected).toBe(100)
+    expect(metrics.onlineCollected).toBe(130)
+    expect(metrics.cashOrders).toBe(1)
+    expect(metrics.onlineOrders).toBe(2)
+  })
   it('ranks items by sold quantity', () => {
     const result = itemRankings([makeOrder({}), makeOrder({ items: [{ id: 't', name: 'Tea', quantity: 1, price: 20, total: 20, modifiers: [] }] })])
     expect(result[0].name).toBe('Coffee')

@@ -4,9 +4,9 @@ export type PrintJobOptions = {
   deviceName?: string | null
   silent?: boolean
   role?: 'receipt' | 'kitchen'
+  /** Client-side hard timeout (ms). Default 25s. */
+  timeoutMs?: number
 }
-
-const CLIENT_PRINT_TIMEOUT_MS = 12_000
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -30,7 +30,7 @@ async function resolveDeviceName(role: 'receipt' | 'kitchen', explicit?: string 
     const preferred = await window.electronAPI?.print?.getPreferredPrinter?.(role)
     if (preferred?.trim()) return preferred.trim()
   } catch {
-    // ignore — fall through to main-process auto-pick
+    // ignore
   }
   return undefined
 }
@@ -101,10 +101,11 @@ async function printWithElectronIpc(html: string, options?: PrintJobOptions): Pr
   return false
 }
 
-/** POS / bill receipt print — uses selected POS Bill printer. */
+/** POS / bill receipt print. */
 export async function printReceiptHtml(html: string, options?: PrintJobOptions): Promise<void> {
   if (!html.trim()) throw new Error('Nothing to print')
   const merged = { ...options, role: options?.role ?? 'receipt' as const }
+  const timeoutMs = options?.timeoutMs ?? 25_000
 
   const run = async () => {
     try {
@@ -115,19 +116,17 @@ export async function printReceiptHtml(html: string, options?: PrintJobOptions):
         throw ipcError instanceof Error ? ipcError : new Error('Thermal print failed')
       }
     }
-
-    // Browser / web fallback only — never hang on a popup the user must dismiss.
     await printViaFrame(html, 'DiningHub Print')
   }
 
   await withTimeout(
     run(),
-    CLIENT_PRINT_TIMEOUT_MS,
-    'Print timed out. Check printer power/paper, or reconnect the printer from the header.',
+    timeoutMs,
+    'Print timed out. Close any print dialog, check the printer, then try again.',
   )
 }
 
-/** Kitchen / KOT print — uses selected Kitchen / KDS printer. */
+/** Kitchen / KOT print. */
 export async function printKotReceiptHtml(html: string, options?: PrintJobOptions): Promise<void> {
   if (!html.includes('class="receipt"')) {
     throw new Error('Invalid kitchen print document')
@@ -138,6 +137,7 @@ export async function printKotReceiptHtml(html: string, options?: PrintJobOption
     ...(deviceName ? { deviceName } : {}),
     ...(options?.silent !== undefined ? { silent: options.silent } : {}),
   }
+  const timeoutMs = options?.timeoutMs ?? 25_000
 
   const run = async () => {
     try {
@@ -149,12 +149,12 @@ export async function printKotReceiptHtml(html: string, options?: PrintJobOption
       console.warn('[print] kitchen IPC failed', error)
       throw error instanceof Error ? error : new Error('Kitchen print failed')
     }
-    await printReceiptHtml(html, { ...options, role, deviceName })
+    await printReceiptHtml(html, { ...options, role, deviceName, timeoutMs })
   }
 
   await withTimeout(
     run(),
-    CLIENT_PRINT_TIMEOUT_MS,
-    'Kitchen print timed out. Check the kitchen printer or reconnect it from the header.',
+    timeoutMs,
+    'Kitchen print timed out. Close any print dialog, check the printer, then try again.',
   )
 }
