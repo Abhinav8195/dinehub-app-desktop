@@ -18,7 +18,11 @@ const KEYS = {
   TENANT_SLUG: 'tenantSlug',
   DEVICE_ID: 'deviceId',
   CACHED_USER: 'cachedUser',
+  PREFERRED_PRINTER: 'preferredPrinterName',
+  PREFERRED_KITCHEN_PRINTER: 'preferredKitchenPrinterName',
 } as const
+
+export type PrinterRole = 'receipt' | 'kitchen'
 
 let secureStore: Store | null = null
 
@@ -98,6 +102,52 @@ export function getCachedUser(): Record<string, unknown> | null {
 
 export function setCachedUser(user: Record<string, unknown>): void {
   getStore().set(KEYS.CACHED_USER, user)
+}
+
+function readPrinterName(key: string): string | null {
+  const name = getStore().get(key)
+  return typeof name === 'string' && name.trim() ? name.trim() : null
+}
+
+function writePrinterName(key: string, name: string | null): void {
+  const store = getStore()
+  if (!name?.trim()) {
+    store.delete(key)
+    return
+  }
+  store.set(key, name.trim())
+}
+
+/** Legacy helper — POS / bill receipt printer. */
+export function getPreferredPrinterName(): string | null {
+  return readPrinterName(KEYS.PREFERRED_PRINTER)
+}
+
+export function setPreferredPrinterName(name: string | null): void {
+  writePrinterName(KEYS.PREFERRED_PRINTER, name)
+}
+
+export function getPreferredPrinterForRole(role: PrinterRole = 'receipt'): string | null {
+  if (role === 'kitchen') {
+    return readPrinterName(KEYS.PREFERRED_KITCHEN_PRINTER) || readPrinterName(KEYS.PREFERRED_PRINTER)
+  }
+  return readPrinterName(KEYS.PREFERRED_PRINTER)
+}
+
+export function setPreferredPrinterForRole(role: PrinterRole, name: string | null): string | null {
+  if (role === 'kitchen') {
+    writePrinterName(KEYS.PREFERRED_KITCHEN_PRINTER, name)
+  } else {
+    writePrinterName(KEYS.PREFERRED_PRINTER, name)
+  }
+  return getPreferredPrinterForRole(role)
+}
+
+export function getPreferredPrinters(): { receipt: string | null; kitchen: string | null } {
+  return {
+    receipt: readPrinterName(KEYS.PREFERRED_PRINTER),
+    kitchen: readPrinterName(KEYS.PREFERRED_KITCHEN_PRINTER),
+  }
 }
 
 function looksLikeJwt(value: string): boolean {

@@ -17,8 +17,8 @@ export function registerAuthIpcHandlers(): void {
     shell.openExternal(url)
   })
 
-  ipcMain.handle('print:receiptHtml', async (_, html: string) => {
-    await printHtmlDocument(html, 'receipt')
+  ipcMain.handle('print:receiptHtml', async (_, html: string, options?: { deviceName?: string | null; silent?: boolean }) => {
+    await printHtmlDocument(html, 'receipt', options ?? {})
   })
 
   ipcMain.handle('log:apiError', (_, error: { message: string; path?: string; statusCode?: number }) => {

@@ -616,7 +616,9 @@ export default function POSPage() {
         footerText: typeof restaurant?.receiptFooter === 'string' ? restaurant.receiptFooter : undefined,
         date: serverOrder?.createdAt,
       })
-      void printReceiptHtml(html).catch(() => {})
+      void printReceiptHtml(html).catch((error) => {
+        toast.error(error instanceof Error ? error.message : 'Receipt print failed — connect your thermal printer')
+      })
     }
 
     void (async () => {

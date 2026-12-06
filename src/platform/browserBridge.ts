@@ -352,21 +352,42 @@ export function installBrowserBridge() {
         uploadMenuImageWeb(kind, file, onProgress),
     },
     window: { minimize: async () => undefined, maximize: async () => undefined, close: async () => undefined, openPOS: async () => undefined, openKDS: async () => undefined },
-    print: { receipt: async (html: string) => {
-      const popup = window.open('', '_blank')
-      if (!popup) throw new Error('Allow pop-ups to print')
-      popup.document.write(html)
-      popup.document.close()
-      popup.document.title = 'Receipt'
-      popup.print()
-    }, kitchen: async (html: string) => {
-      const popup = window.open('', '_blank')
-      if (!popup) throw new Error('Allow pop-ups to print')
-      popup.document.write(html)
-      popup.document.close()
-      popup.document.title = 'KOT — Kitchen'
-      popup.print()
-    }, getPrinters: async () => [] },
+    print: {
+      receipt: async (html: string) => {
+        const popup = window.open('', '_blank')
+        if (!popup) throw new Error('Allow pop-ups to print')
+        popup.document.write(html)
+        popup.document.close()
+        popup.document.title = 'Receipt'
+        popup.print()
+      },
+      kitchen: async (html: string) => {
+        const popup = window.open('', '_blank')
+        if (!popup) throw new Error('Allow pop-ups to print')
+        popup.document.write(html)
+        popup.document.close()
+        popup.document.title = 'KOT — Kitchen'
+        popup.print()
+      },
+      getPrinters: async () => [],
+      getPreferredPrinter: async (role?: 'receipt' | 'kitchen') => {
+        const key = role === 'kitchen' ? 'dinehub-preferred-kitchen-printer' : 'dinehub-preferred-printer'
+        return localStorage.getItem(key)
+      },
+      setPreferredPrinter: async (name: string | null, role?: 'receipt' | 'kitchen') => {
+        const key = role === 'kitchen' ? 'dinehub-preferred-kitchen-printer' : 'dinehub-preferred-printer'
+        if (!name) {
+          localStorage.removeItem(key)
+          return null
+        }
+        localStorage.setItem(key, name)
+        return name
+      },
+      getPreferredPrinters: async () => ({
+        receipt: localStorage.getItem('dinehub-preferred-printer'),
+        kitchen: localStorage.getItem('dinehub-preferred-kitchen-printer'),
+      }),
+    },
     theme: { get: async () => false, set: async () => undefined },
     onApiError: noopUnsubscribe,
   }

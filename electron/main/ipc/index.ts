@@ -5,7 +5,15 @@ import { join } from 'path'
 import { getMainWindow } from '../window'
 import { checkForAppUpdates, getUpdateStatus, installDownloadedUpdate } from '../updater'
 import { registerAuthIpcHandlers } from './auth'
-import { printHtmlDocument } from '../print-html'
+import { listSystemPrinters, printHtmlDocument, type PrintHtmlOptions } from '../print-html'
+import {
+  getPreferredPrinterForRole,
+  getPreferredPrinterName,
+  getPreferredPrinters,
+  setPreferredPrinterForRole,
+  setPreferredPrinterName,
+  type PrinterRole,
+} from '../store/secureStore'
 import { requestDineHubTransport, session, uploadMenuImage, type ApiRequest, type MenuImageUpload } from '../api/dinehubClient'
 import { connectRealtime, disconnectRealtime } from '../realtime'
 
@@ -142,19 +150,30 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('window:openPOS', () => openSecondaryWindow('/app/pos', 'POS'))
   ipcMain.handle('window:openKDS', () => openSecondaryWindow('/app/kitchen', 'Kitchen', true))
 
-  ipcMain.handle('print:receipt', async (_, html: string) => {
-    await printHtmlDocument(html, 'receipt')
+  ipcMain.handle('print:receipt', async (_, html: string, options?: PrintHtmlOptions) => {
+    await printHtmlDocument(html, 'receipt', options ?? {})
   })
 
-  ipcMain.handle('print:kitchen', async (_, html: string) => {
-    await printHtmlDocument(html, 'kitchen')
+  ipcMain.handle('print:kitchen', async (_, html: string, options?: PrintHtmlOptions) => {
+    await printHtmlDocument(html, 'kitchen', options ?? {})
   })
 
-  ipcMain.handle('print:getPrinters', async () => {
-    const win = getMainWindow()
-    if (!win) return []
-    return win.webContents.getPrintersAsync()
+  ipcMain.handle('print:getPrinters', async () => listSystemPrinters())
+
+  ipcMain.handle('print:getPreferredPrinter', (_e, role?: PrinterRole) => {
+    if (role === 'kitchen' || role === 'receipt') return getPreferredPrinterForRole(role)
+    return getPreferredPrinterName()
   })
+
+  ipcMain.handle('print:setPreferredPrinter', (_e, name: string | null, role?: PrinterRole) => {
+    if (role === 'kitchen' || role === 'receipt') {
+      return setPreferredPrinterForRole(role, typeof name === 'string' ? name : null)
+    }
+    setPreferredPrinterName(typeof name === 'string' ? name : null)
+    return getPreferredPrinterName()
+  })
+
+  ipcMain.handle('print:getPreferredPrinters', () => getPreferredPrinters())
 
   ipcMain.handle('app:getVersion', () => app.getVersion())
   ipcMain.handle('app:getUpdateStatus', () => getUpdateStatus())

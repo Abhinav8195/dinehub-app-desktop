@@ -3,7 +3,7 @@ import { useSelector } from 'react-redux'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { RootState } from '@/store'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Eye, Flag, Printer, RefreshCw, Search, ShoppingBag, CircleDollarSign, Clock3, CheckCircle2 } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Eye, Flag, Printer, RefreshCw, Search, ShoppingBag, CircleDollarSign, Clock3, CheckCircle2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/common/PageHeader'
 import { PageShell } from '@/components/common/PageShell'
@@ -15,15 +15,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ordersApi } from '@/api/orders.api'
 import { branchesApi } from '@/api/phase1.api'
 import { settingsApi } from '@/api/settings.api'
 import type { PosOrder } from '@/api/types/pos.types'
 import { buildReceiptHtml } from '@/lib/print/receipt'
+import { printReceiptHtml } from '@/lib/print/print-jobs'
+import { tablesApi } from '@/api/tables.api'
 import { formatCurrency, formatDateTime, formatRelativeTime } from '@/lib/utils'
 import { formatApiError } from '@/api/management-utils'
 import { OrderDetailDialog } from './components/OrderDetailDialog'
 import { OrderStatusBadge } from './components/OrderStatusBadge'
+import { ConnectPrinterDialog } from '@/components/printer/ConnectPrinterDialog'
 import { getDateRange, labelize, matchesOrder, normalize, orderItemSummary, type DatePreset } from './order-utils'
 
 const PAGE_SIZE = 10
@@ -69,14 +73,15 @@ async function printOrderReceipt(order: PosOrder) {
     footerText: typeof restaurant.receiptFooter === 'string' ? restaurant.receiptFooter : undefined,
     date: order.createdAt,
   })
-  if (!window.electronAPI?.printReceipt) throw new Error('Printing is unavailable in this environment')
-  await window.electronAPI.printReceipt(html)
+  await printReceiptHtml(html)
 }
 
 export default function OrdersPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
+  const [printError, setPrintError] = useState<string | null>(null)
+  const [connectPrinterOpen, setConnectPrinterOpen] = useState(false)
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search)
   const [datePreset, setDatePreset] = useState<DatePreset>('today')
@@ -200,16 +205,47 @@ export default function OrdersPage() {
     onError: (error) => toast.error(formatApiError(error, 'Could not update the order')),
   })
 
+  const deleteOrder = useMutation({
+    mutationFn: async (order: PosOrder) => {
+      await ordersApi.delete(order.id)
+      if (order.tableId) {
+        await tablesApi.updateStatus(order.tableId, 'AVAILABLE').catch(() => {})
+      }
+      return order
+    },
+    onSuccess: (order) => {
+      if (selectedOrder?.id === order.id) {
+        setDetailOpen(false)
+        setSelectedOrder(null)
+      }
+      queryClient.invalidateQueries({ queryKey: ['orders'] })
+      queryClient.invalidateQueries({ queryKey: ['tables'] })
+      toast.success(order.tableId ? 'Order deleted · table set to available' : 'Order deleted')
+    },
+    onError: (error: Error) => toast.error(error.message || 'Unable to delete the order'),
+  })
+
   const handlePrint = async (order: PosOrder) => {
+    if (printingId) return
     setPrintingId(order.id)
+    setPrintError(null)
     try {
       await printOrderReceipt(order)
       toast.success(`Receipt for ${order.orderNumber} sent to printer`)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to print receipt')
+      const message = error instanceof Error && error.message.trim()
+        ? error.message
+        : 'Unable to print receipt. Check the printer or reconnect it from the header.'
+      setPrintError(message)
+      toast.error(message)
     } finally {
       setPrintingId(null)
     }
+  }
+
+  const handleDelete = (order: PosOrder) => {
+    if (!window.confirm(`Delete order ${order.orderNumber}? This cannot be undone.`)) return
+    deleteOrder.mutate(order)
   }
 
   const openOrderDetails = async (order: PosOrder) => {
@@ -249,7 +285,7 @@ export default function OrdersPage() {
           <StatCard title="Orders in view" value={summary.total} format="number" icon={<ShoppingBag className="h-5 w-5" />} />
           <StatCard title="Sales in view" value={summary.sales} format="currency" icon={<CircleDollarSign className="h-5 w-5" />} />
           <StatCard title="Completed" value={summary.completed} format="number" icon={<CheckCircle2 className="h-5 w-5" />} />
-          <StatCard title="Needs attention" value={summary.active} format="number" icon={<Clock3 className="h-5 w-5" />} />
+          <StatCard title="Active orders" value={summary.active} format="number" icon={<Clock3 className="h-5 w-5" />} />
         </div>
 
         <section className="rounded-2xl border bg-card p-4" aria-label="Order filters">
@@ -333,6 +369,16 @@ export default function OrdersPage() {
                   <Button variant="ghost" size="sm" disabled={printingId === order.id} onClick={() => handlePrint(order)} aria-label={`Print order ${order.orderNumber}`}>
                     <Printer className="mr-1.5 h-4 w-4" /> {printingId === order.id ? 'Printing…' : 'Print'}
                   </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-danger hover:text-danger"
+                    disabled={deleteOrder.isPending && deleteOrder.variables?.id === order.id}
+                    onClick={() => handleDelete(order)}
+                    aria-label={`Delete order ${order.orderNumber}`}
+                  >
+                    <Trash2 className="mr-1.5 h-4 w-4" /> Delete
+                  </Button>
                 </div>
               </TableCell>
             </TableRow>
@@ -343,6 +389,29 @@ export default function OrdersPage() {
         </>}
       </div>
       <OrderDetailDialog order={selectedOrder} open={detailOpen} onOpenChange={setDetailOpen} onStatusChange={(id, nextStatus) => updateStatus.mutate({ id, nextStatus })} statusUpdating={updateStatus.isPending} />
+      <Dialog open={Boolean(printError)} onOpenChange={(open) => { if (!open) setPrintError(null) }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="h-5 w-5" />
+              Print failed
+            </DialogTitle>
+            <DialogDescription className="text-left text-sm text-foreground">
+              {printError}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:justify-end">
+            <Button type="button" variant="outline" onClick={() => setPrintError(null)}>
+              Close
+            </Button>
+            <Button type="button" onClick={() => { setPrintError(null); setConnectPrinterOpen(true) }}>
+              <Printer className="mr-2 h-4 w-4" />
+              Connect printer
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <ConnectPrinterDialog open={connectPrinterOpen} onOpenChange={setConnectPrinterOpen} />
     </PageShell>
   )
 }

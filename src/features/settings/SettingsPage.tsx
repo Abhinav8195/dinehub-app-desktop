@@ -23,6 +23,8 @@ import { useAuth } from '@/hooks/useAuth'
 import { useSelector } from 'react-redux'
 import type { RootState } from '@/store'
 import { BranchManagement } from './BranchManagement'
+import { ConnectPrinterDialog } from '@/components/printer/ConnectPrinterDialog'
+import { usePrinterStatus } from '@/hooks/usePrinterStatus'
 
 export default function SettingsPage() {
   const { data: taxSettings } = useTaxSettings()
@@ -35,6 +37,8 @@ export default function SettingsPage() {
     : (user?.tenantId || user?.tenant?.id)
   const { data: restaurant } = useQuery({ queryKey: ['settings', 'restaurant'], queryFn: settingsApi.getRestaurant })
   const { data: printers = [] } = useQuery({ queryKey: ['printers'], queryFn: printersApi.list })
+  const localPrinter = usePrinterStatus()
+  const [connectPrinterOpen, setConnectPrinterOpen] = useState(false)
   const { data: dashboard } = useQuery({
     queryKey: ['dashboard', 'stats', 'settings-activity', tenantId],
     queryFn: () => dashboardApi.getStats(tenantId),
@@ -227,7 +231,37 @@ export default function SettingsPage() {
 
           <TabsContent value="printer" className="mt-6 space-y-4">
             <Card>
-              <CardHeader><CardTitle className="text-base">Receipt Printer</CardTitle></CardHeader>
+              <CardHeader>
+                <CardTitle className="text-base">This PC thermal printer</CardTitle>
+                <CardDescription>
+                  Select the USB / network thermal printer installed on this computer for KOT and bill printing.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 max-w-2xl">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+                  <div>
+                    <p className="font-medium">
+                      {localPrinter.connected
+                        ? localPrinter.printerName
+                        : 'No printer connected'}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {localPrinter.preferredName
+                        ? 'Saved for silent thermal printing'
+                        : 'Connect a printer so print jobs do not go to PDF or the wrong device'}
+                    </p>
+                  </div>
+                  <Button type="button" onClick={() => setConnectPrinterOpen(true)}>
+                    <Printer className="mr-2 h-4 w-4" />
+                    {localPrinter.connected ? 'Change printer' : 'Connect printer'}
+                  </Button>
+                </div>
+                <ConnectPrinterDialog open={connectPrinterOpen} onOpenChange={setConnectPrinterOpen} />
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader><CardTitle className="text-base">Cloud printer profiles</CardTitle></CardHeader>
               <CardContent className="space-y-4 max-w-2xl">
                 {(printers as Array<{ id: string; name: string; type?: string; isActive?: boolean }>).map((printer) => (
                   <div key={printer.id} className="flex items-center justify-between gap-3">
@@ -247,8 +281,10 @@ export default function SettingsPage() {
                     </div>
                   </div>
                 ))}
+                {!printers.length && (
+                  <p className="text-sm text-muted-foreground">No cloud printer profiles configured for this restaurant.</p>
+                )}
                 {printers.length > 0 && <Separator />}
-                <Separator />
                 <div className="flex items-center justify-between"><div><p className="font-medium">Auto Print Receipt</p></div><Switch defaultChecked /></div>
               </CardContent>
             </Card>

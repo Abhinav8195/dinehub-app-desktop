@@ -39,18 +39,20 @@ export async function printTicketHtml(html: string, options: PrintTicketOptions)
   const channel = options.kind === 'receipt' ? 'printReceipt' : `print.${options.kind}`
 
   try {
+    const printOpts = {
+      ...(options.deviceName ? { deviceName: options.deviceName } : {}),
+    }
     if (electronAPI?.print?.[options.kind]) {
-      // `print.kitchen` / `print.receipt` already default to the system printer
-      // or, when a deviceName is wired into the IPC, to the selected printer.
-      await electronAPI.print[options.kind](html)
+      await electronAPI.print[options.kind](html, printOpts)
       return
     }
     if (electronAPI?.printReceipt) {
-      await electronAPI.printReceipt(html)
+      await electronAPI.printReceipt(html, printOpts)
       return
     }
   } catch (error) {
     console.warn('[printer] Electron IPC failed', error)
+    throw error instanceof Error ? error : new Error('Thermal print failed')
   }
   throw new Error('Desktop printing is unavailable in this environment')
 }

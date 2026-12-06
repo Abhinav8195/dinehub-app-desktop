@@ -55,11 +55,11 @@ const escapeHtml = (value: unknown) => String(value ?? '')
 const money = (value: number) => `₹${Number(value || 0).toFixed(2)}`
 
 const RECEIPT_STYLES = `
-  @page { size: 58mm auto; margin: 1.5mm; }
+  @page { size: 80mm auto; margin: 0; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: #fff; color: #000; }
-  body { width: 55mm; font-family: "Arial Narrow", Arial, sans-serif; font-size: 10px; line-height: 1.2; }
-  .receipt { width: 100%; padding: .5mm; }
+  body { width: 72mm; max-width: 80mm; font-family: "Arial Narrow", Arial, sans-serif; font-size: 11px; line-height: 1.25; }
+  .receipt { width: 100%; padding: 1mm 2mm; }
   .center { text-align: center; } .bold { font-weight: 700; }
   .logo { display: block; max-width: 27mm; max-height: 12mm; width: auto; height: auto; object-fit: contain; margin: 0 auto 1mm; }
   .restaurant-name { font-size: 14px; font-weight: 800; }
@@ -77,7 +77,7 @@ const RECEIPT_STYLES = `
   .totals td { padding: .6mm .35mm; } .totals td:last-child { text-align: right; }
   .grand td { border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 1.4mm .35mm; font-size: 13px; font-weight: 800; }
   .footer { margin-top: 3mm; text-align: center; white-space: pre-line; }
-  @media print { body { width: 55mm; } .no-print { display: none !important; } }
+  @media print { html, body { width: 72mm; } .no-print { display: none !important; } }
 `
 
 function restaurantHeader(restaurant: NonNullable<ReceiptData['restaurant']>) {

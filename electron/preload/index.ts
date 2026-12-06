@@ -64,7 +64,8 @@ const electronAPI = {
     }
   },
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('app:openExternal', url),
-  printReceipt: (html: string): Promise<void> => ipcRenderer.invoke('print:receiptHtml', html),
+  printReceipt: (html: string, options?: { deviceName?: string | null; silent?: boolean }): Promise<void> =>
+    ipcRenderer.invoke('print:receiptHtml', html, options),
   saveFile: (file: { filename: string; content: string }): Promise<{ saved: boolean; path?: string }> =>
     ipcRenderer.invoke('file:saveText', file),
   saveBytes: (file: { filename: string; bytes: Uint8Array; contentType?: string }): Promise<{
@@ -82,9 +83,17 @@ const electronAPI = {
     openKDS: () => ipcRenderer.invoke('window:openKDS')
   },
   print: {
-    receipt: (html: string) => ipcRenderer.invoke('print:receipt', html),
-    kitchen: (html: string) => ipcRenderer.invoke('print:kitchen', html),
-    getPrinters: () => ipcRenderer.invoke('print:getPrinters')
+    receipt: (html: string, options?: { deviceName?: string | null; silent?: boolean }) =>
+      ipcRenderer.invoke('print:receipt', html, options),
+    kitchen: (html: string, options?: { deviceName?: string | null; silent?: boolean }) =>
+      ipcRenderer.invoke('print:kitchen', html, options),
+    getPrinters: () => ipcRenderer.invoke('print:getPrinters'),
+    getPreferredPrinter: (role?: 'receipt' | 'kitchen'): Promise<string | null> =>
+      ipcRenderer.invoke('print:getPreferredPrinter', role),
+    setPreferredPrinter: (name: string | null, role?: 'receipt' | 'kitchen'): Promise<string | null> =>
+      ipcRenderer.invoke('print:setPreferredPrinter', name, role),
+    getPreferredPrinters: (): Promise<{ receipt: string | null; kitchen: string | null }> =>
+      ipcRenderer.invoke('print:getPreferredPrinters'),
   },
   theme: {
     get: () => ipcRenderer.invoke('theme:get'),
