@@ -1,12 +1,12 @@
 {
   "name": "dine-hub-desktop",
-  "version": "1.0.33",
+  "version": "1.0.34",
   "description": "Enterprise Restaurant & Cafe Management Desktop Application",
   "main": "out/main/index.js",
   "author": "DiningHub",
   "license": "MIT",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "electron-vite dev --watch",
     "build": "electron-vite build",
     "build:web": "vite build --config vite.web.config.ts",
     "build:admin-web": "VITE_WEB_BASE=/admin/ VITE_API_URL=/api/v1 vite build --config vite.web.config.ts",

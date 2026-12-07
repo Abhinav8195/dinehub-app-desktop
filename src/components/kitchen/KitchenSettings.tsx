@@ -16,7 +16,7 @@ import { Switch } from '@/components/ui/switch'
 import { useAuth } from '@/hooks/useAuth'
 import { kitchenOutputApi } from '@/api/kitchen-output.api'
 import { ordersApi } from '@/api/orders.api'
-import { buildKitchenTicketHtml } from '@/lib/print/kitchen-ticket'
+import { buildKitchenTicketHtml, type KitchenTicketItem } from '@/lib/print/kitchen-ticket'
 import { printTicketHtml } from '@/services/printer'
 import type { KitchenOutputConfig, KitchenOutputMode, KitchenPaperSize, KitchenPrinter } from '@/api/types/kitchen-output.types'
 import type { PosOrder } from '@/api/types/pos.types'
@@ -49,9 +49,10 @@ function getTenantId(user: { tenant?: { id?: string } | null; tenantId?: string 
 }
 
 function posOrderToTicketData(order: PosOrder): { data: NonNullable<Parameters<typeof buildKitchenTicketHtml>[0]>; isSample: boolean } {
-  const items: Array<{ quantity: number; name: string; variantName?: string | null; modifiers: Array<{ name: string; price: number }>; notes?: string | null }> = (order.items || []).map((item) => ({
+  const items: KitchenTicketItem[] = (order.items || []).map((item) => ({
     quantity: item.quantity,
     name: item.name,
+    price: item.price,
     variantName: item.variantName ?? undefined,
     modifiers: (item.modifiers || []).map((m) => ({ name: m.name, price: m.price })),
     notes: item.notes ?? undefined,
@@ -88,9 +89,9 @@ function sampleTicketData(): NonNullable<Parameters<typeof buildKitchenTicketHtm
     customerPhone: undefined,
     timestamp: new Date().toISOString(),
     items: [
-      { quantity: 2, name: 'Paneer Butter Masala', variantName: 'Medium', modifiers: [{ name: 'Extra Paneer', price: 40 }, { name: 'Less Spicy', price: 0 }], notes: 'No onions' },
-      { quantity: 1, name: 'Garlic Naan', variantName: null, modifiers: [{ name: 'Butter', price: 20 }], notes: null },
-      { quantity: 3, name: 'Cold Brew Coffee', variantName: 'Regular', modifiers: [], notes: 'Extra shot' },
+      { quantity: 2, name: 'Paneer Butter Masala', price: 140, variantName: 'Medium', modifiers: [{ name: 'Extra Paneer', price: 40 }, { name: 'Less Spicy', price: 0 }], notes: 'No onions' },
+      { quantity: 1, name: 'Garlic Naan', price: 30, variantName: null, modifiers: [{ name: 'Butter', price: 20 }], notes: null },
+      { quantity: 3, name: 'Cold Brew Coffee', price: 50, variantName: 'Regular', modifiers: [], notes: 'Extra shot' },
     ],
     subtotal: 460,
     total: 520,
@@ -301,22 +302,13 @@ export function KitchenSettings({ compact = false }: KitchenSettingsProps) {
       return
     }
     setPrintStatus('printing')
-    await testPrinterMutation.mutateAsync()
+    testPrinterMutation.mutate()
   }
 
-  const handleRealPrint = async () => {
-    if (!previewHtml) {
-      toast.error('No preview to print')
-      return
-    }
-    const electronAPI = typeof window !== 'undefined' && (window as any).electronAPI
-    if (!electronAPI?.print?.kitchen) {
-      toast.error('Native printing unavailable in this environment')
-      return
-    }
+  const handleRealPrint = async (html: string, size: KitchenPaperSize) => {
     setPrintStatus('printing')
     try {
-      await printTicketHtml(previewHtml, { kind: 'kitchen' })
+      await printTicketHtml(html, { kind: 'kitchen', copies, paperSize: size })
       setPrintStatus('success')
       toast.success('Kitchen ticket sent to printer')
     } catch (err: unknown) {
@@ -330,9 +322,8 @@ export function KitchenSettings({ compact = false }: KitchenSettingsProps) {
     if (value === 'DISABLED') setPreviewHtml(null)
   }
 
-  const copyTicket = () => {
-    if (!previewHtml) return
-    void navigator.clipboard?.writeText(previewHtml).then(() => toast.success('Ticket HTML copied'))
+  const copyTicket = (html: string) => {
+    void navigator.clipboard?.writeText(html).then(() => toast.success('Ticket HTML copied'))
   }
 
   const renderModeButton = (m: typeof MODES[0]) => {
@@ -386,7 +377,7 @@ export function KitchenSettings({ compact = false }: KitchenSettingsProps) {
                   <SelectValue>{printers.find((p) => p.id === printerId)?.name || (printerId ? 'Select a printer...' : 'Select a printer...')}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {!printers.length ? <SelectItem disabled>No printers found</SelectItem> : (
+                  {!printers.length ? <SelectItem value="no-printers" disabled>No printers found</SelectItem> : (
                     printers.map((p) => (
                       <SelectItem key={p.id} value={p.id}>
                         {p.name} <span className="text-xs text-muted-foreground">({p.type} · {p.connection})</span>
@@ -407,7 +398,7 @@ export function KitchenSettings({ compact = false }: KitchenSettingsProps) {
               </div>
               <div className="space-y-2">
                 <Label>Paper size</Label>
-                <Select value={paperSize} onValueChange={setPaperSize}>
+                <Select value={paperSize} onValueChange={(value: KitchenPaperSize) => setPaperSize(value)}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {PAPER_SIZES.map((s) => (
@@ -466,17 +457,17 @@ export function KitchenSettings({ compact = false }: KitchenSettingsProps) {
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
         <div className="flex items-center gap-4">
-          <Button type="button" variant="outline" disabled={configLoading || !tenantId} onClick={refetchConfig} className="text-xs">
+          <Button type="button" variant="outline" disabled={configLoading || !tenantId} onClick={() => void refetchConfig()} className="text-xs">
             <RefreshCw className="mr-1.5 h-3 w-3" /> Refresh
           </Button>
-          <Button type="button" variant="outline" disabled={printersLoading} onClick={refetchPrinters} className="text-xs">
+          <Button type="button" variant="outline" disabled={printersLoading} onClick={() => void refetchPrinters()} className="text-xs">
             <RefreshCw className="mr-1.5 h-3 w-3" /> Printers
           </Button>
           {!allowed && <span className="text-xs text-muted-foreground">Restricted to Owner / Admin / Managers</span>}
           {tenantId ? null : <span className="text-xs text-danger">No tenant context</span>}
         </div>
         <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" disabled={saveDisabled || !printerId} onClick={handleTestPrint}>
+          <Button type="button" variant="outline" disabled={saveDisabled || !printerId || printStatus === 'printing'} onClick={handleTestPrint}>
             {testPrinterMutation.isPending ? <RotateCcw className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
             Test Print
           </Button>
@@ -575,13 +566,14 @@ function PrintPreview({
   html: string | null
   isSample: boolean
   loading: boolean
-  onPrint: () => void
+  onPrint: (html: string, paperSize: KitchenPaperSize) => void
   onTestPrint: () => void
-  onCopy: () => void
+  onCopy: (html: string) => void
   printStatus: 'idle' | 'printing' | 'success' | 'error'
   compact?: boolean
 }) {
-  const [paperWidth, setPaperWidth] = useState<'58mm' | '80mm'>('80mm')
+  const [previewWidth, setPreviewWidth] = useState<'58mm' | '80mm' | null>(null)
+  const paperWidth = html ? config.kitchenPaperSize : previewWidth ?? config.kitchenPaperSize
 
   const iframeRef = useRef<HTMLIFrameElement>(null)
 
@@ -620,10 +612,10 @@ function PrintPreview({
         </div>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-1 text-[10px] font-medium">
-            <input type="radio" name="preview-paper" checked={paperWidth === '58mm'} onChange={() => setPaperWidth('58mm')} readOnly /> 58mm
+            <input type="radio" name="preview-paper" checked={paperWidth === '58mm'} onChange={() => setPreviewWidth('58mm')} disabled={Boolean(html)} /> 58mm
           </label>
           <label className="flex items-center gap-1 text-[10px] font-medium">
-            <input type="radio" name="preview-paper" checked={paperWidth === '80mm'} onChange={() => setPaperWidth('80mm')} readOnly /> 80mm
+            <input type="radio" name="preview-paper" checked={paperWidth === '80mm'} onChange={() => setPreviewWidth('80mm')} disabled={Boolean(html)} /> 80mm
           </label>
           {isSample && (
             <span className="inline-flex items-center gap-1 rounded border border-amber-400 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
@@ -664,20 +656,20 @@ function PrintPreview({
           )}
         </div>
         <div className="flex items-center gap-2">
-          <Button type="button" size="sm" variant="outline" disabled={loading || !printerConfigured(config)} onClick={onTestPrint} className="text-xs">
+          <Button type="button" size="sm" variant="outline" disabled={loading || !printerConfigured(config) || printStatus === 'printing'} onClick={onTestPrint} className="text-xs">
             {printStatus === 'printing' ? <RotateCcw className="mr-1 h-3 w-3 animate-spin" /> : <Printer className="mr-1 h-3 w-3" />}
             Test Print
           </Button>
-          <Button type="button" size="sm" disabled={loading || !showHtml || printStatus === 'printing'} onClick={onPrint} className="text-xs">
+          <Button type="button" size="sm" disabled={loading || !showHtml || printStatus === 'printing'} onClick={() => { if (showHtml) onPrint(showHtml, paperWidth) }} className="text-xs">
             {printStatus === 'printing' ? 'Printing…' : 'Real Print'}
           </Button>
-          <Button type="button" size="sm" variant="outline" disabled={!showHtml} onClick={onCopy} className="text-xs">
+          <Button type="button" size="sm" variant="outline" disabled={!showHtml} onClick={() => { if (showHtml) onCopy(showHtml) }} className="text-xs">
             <Copy className="mr-1 h-3 w-3" /> Copy HTML
           </Button>
         </div>
         {printStatus === 'success' && (
           <span className="flex items-center gap-1 text-xs text-success">
-            <CheckCircle className="h-3 w-3" /> Printed
+            <CheckCircle className="h-3 w-3" /> Print job sent
           </span>
         )}
         {printStatus === 'error' && (

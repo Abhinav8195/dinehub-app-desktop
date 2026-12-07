@@ -13,7 +13,8 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { buildReceiptHtml } from '@/lib/print/receipt'
-import { printReceiptHtml } from '@/lib/print/print-jobs'
+import { printKotReceiptHtml, printReceiptHtml } from '@/lib/print/print-jobs'
+import type { PrinterMedia } from '@/lib/print/options'
 import { printerLabel, usePrinterStatus, type SystemPrinter } from '@/hooks/usePrinterStatus'
 import { useFeatureAccess } from '@/hooks/useFeatureAccess'
 
@@ -22,15 +23,15 @@ type Props = {
   onOpenChange: (open: boolean) => void
 }
 
-function buildTestHtml() {
+function buildTestHtml(role: 'receipt' | 'kitchen') {
   return buildReceiptHtml({
     orderNumber: 'TEST-PRINT',
-    restaurant: { name: 'DiningHub', address: 'Printer connection test', phone: '' },
+    restaurant: { name: 'DiningHub', address: role === 'kitchen' ? 'Kitchen printer test' : 'POS bill printer test' },
     items: [{ name: 'Test item', qty: 1, price: 1, amount: 1 }],
     subtotal: 1,
     total: 1,
     paymentMethod: 'TEST',
-    footerText: 'If you can read this, the thermal printer is connected.',
+    footerText: 'DiningHub printer test',
     date: new Date(),
   })
 }
@@ -54,14 +55,16 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
   } = usePrinterStatus()
   const [receiptSelected, setReceiptSelected] = useState('')
   const [kitchenSelected, setKitchenSelected] = useState('')
+  const [mediaOverrides, setMediaOverrides] = useState(new Map<string, PrinterMedia>())
   const [saving, setSaving] = useState(false)
-  const [testing, setTesting] = useState(false)
+  const [testing, setTesting] = useState<'receipt' | 'kitchen' | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
     setError(null)
+    setMediaOverrides(new Map())
     void refresh().catch((err) => {
       setError(errorMessage(err, 'Could not load printers from this PC'))
     })
@@ -81,6 +84,23 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
     }
     return Array.from(byName.values())
   }, [physicalPrinters])
+
+  const mediaFor = (name: string): PrinterMedia =>
+    mediaOverrides.get(name) ?? options.find((printer) => printer.name === name)?.media ?? 'auto'
+
+  const paperLayoutSelect = (name: string, label: string) => (
+    <Select value={mediaFor(name)} onValueChange={(media: PrinterMedia) => {
+      setMediaOverrides((current) => new Map(current).set(name, media))
+    }} disabled={!name}>
+      <SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="auto">Automatic paper layout</SelectItem>
+        <SelectItem value="sheet">Sheet paper (A4 / Letter)</SelectItem>
+        <SelectItem value="58mm">58 mm receipt roll</SelectItem>
+        <SelectItem value="80mm">80 mm receipt roll</SelectItem>
+      </SelectContent>
+    </Select>
+  )
 
   const handleRefresh = async () => {
     setRefreshing(true)
@@ -114,12 +134,12 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
         && Boolean(kitchenSelected)
         && kitchenSelected !== (kitchenPrinterName || '')
 
-      await setPreferredPrinter(receiptSelected, 'receipt')
+      await setPreferredPrinter(receiptSelected, 'receipt', mediaOverrides.get(receiptSelected))
       if (showKitchenPrinter && kitchenSelected) {
-        await setPreferredPrinter(kitchenSelected, 'kitchen')
+        await setPreferredPrinter(kitchenSelected, 'kitchen', mediaOverrides.get(kitchenSelected))
       }
 
-      if (receiptChanged || kitchenChanged) {
+      if (receiptChanged || kitchenChanged || mediaOverrides.size) {
         toast.success(
           showKitchenPrinter && kitchenSelected
             ? `Printer saved · Bill: ${receiptSelected}${kitchenSelected ? ` · Kitchen: ${kitchenSelected}` : ''}`
@@ -155,41 +175,24 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
     }
   }
 
-  const handleTest = async () => {
-    if (!receiptSelected) {
-      const message = 'Select a POS bill printer first'
-      setError(message)
-      toast.error(message)
-      return
-    }
-    if (testing) return
-    setTesting(true)
+  const handleTest = async (role: 'receipt' | 'kitchen') => {
+    const deviceName = role === 'receipt' ? receiptSelected : kitchenSelected
+    if (!deviceName || testing) return
+    setTesting(role)
     setError(null)
     try {
-      if (!window.electronAPI?.print?.receipt && !window.electronAPI?.printReceipt) {
-        throw new Error('Printing is unavailable in this environment — open the desktop app')
-      }
-      await setPreferredPrinter(receiptSelected, 'receipt')
-      if (showKitchenPrinter && kitchenSelected) {
-        await setPreferredPrinter(kitchenSelected, 'kitchen')
-      }
-      // macOS uses CUPS/PDF under the hood — keep a hard cap so UI never sticks.
-      await printReceiptHtml(buildTestHtml(), {
-        deviceName: receiptSelected,
-        silent: true,
-        role: 'receipt',
-        timeoutMs: 30_000,
-      })
-      toast.success('Test print sent — check the printer for paper output')
+      const print = role === 'receipt' ? printReceiptHtml : printKotReceiptHtml
+      await print(buildTestHtml(role), { deviceName, media: mediaFor(deviceName) })
+      toast.success('Test job queued. Check the printer or its system queue.')
     } catch (err) {
       const message = errorMessage(
         err,
-        'Test print failed. Printer may be offline — turn it ON, same Wi‑Fi as this Mac, then retry. (Epson driver not needed for HP AirPrint.)',
+        'Test print failed. Check the printer in your computer’s printer settings.',
       )
       setError(message)
       toast.error(message)
     } finally {
-      setTesting(false)
+      setTesting(null)
     }
   }
 
@@ -198,7 +201,6 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
       open={open}
       onOpenChange={(next) => {
         if (!next) {
-          setTesting(false)
           setSaving(false)
           setRefreshing(false)
         }
@@ -241,6 +243,7 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
                 ))}
               </SelectContent>
             </Select>
+            {paperLayoutSelect(receiptSelected, 'POS bill paper layout')}
           </div>
 
           {showKitchenPrinter && (
@@ -259,6 +262,7 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
                   ))}
                 </SelectContent>
               </Select>
+              {paperLayoutSelect(kitchenSelected, 'Kitchen paper layout')}
             </div>
           )}
 
@@ -267,6 +271,7 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
               ? `${options.length} printer${options.length === 1 ? '' : 's'} available on this PC — select and Save to connect`
               : 'No physical printer found. Install the printer in Windows/macOS settings, then click Refresh.'}
           </p>
+          {options.length > 0 && <p className="text-xs text-muted-foreground">Match the layout to the paper size set in your printer driver.</p>}
         </div>
 
         <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-between">
@@ -282,10 +287,16 @@ export function ConnectPrinterDialog({ open, onOpenChange }: Props) {
             )}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={() => void handleTest()} disabled={!receiptSelected || testing}>
-              {testing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Printer className="mr-1.5 h-3.5 w-3.5" />}
-              Test print
+            <Button type="button" variant="outline" onClick={() => void handleTest('receipt')} disabled={!receiptSelected || Boolean(testing)}>
+              {testing === 'receipt' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Printer className="mr-1.5 h-3.5 w-3.5" />}
+              {showKitchenPrinter ? 'Test bill' : 'Test print'}
             </Button>
+            {showKitchenPrinter && (
+              <Button type="button" variant="outline" onClick={() => void handleTest('kitchen')} disabled={!kitchenSelected || Boolean(testing)}>
+                {testing === 'kitchen' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Printer className="mr-1.5 h-3.5 w-3.5" />}
+                Test kitchen
+              </Button>
+            )}
             <Button type="button" onClick={() => void handleConnect()} disabled={!receiptSelected || saving}>
               {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <PlugZap className="mr-1.5 h-3.5 w-3.5" />}
               Save

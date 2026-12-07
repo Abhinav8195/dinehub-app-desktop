@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ApiRequest, DesktopApiResponse } from '../main/api/dinehubClient'
 import type { UpdateStatus } from '../main/updater'
+import type { PrintHtmlOptions } from '../main/print-html'
+import type { PrinterMedia } from '../../src/lib/print/options'
 
 const electronAPI = {
   requestDineHub: (request: ApiRequest): Promise<{
@@ -64,7 +66,7 @@ const electronAPI = {
     }
   },
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('app:openExternal', url),
-  printReceipt: (html: string, options?: { deviceName?: string | null; silent?: boolean }): Promise<void> =>
+  printReceipt: (html: string, options?: PrintHtmlOptions): Promise<void> =>
     ipcRenderer.invoke('print:receiptHtml', html, options),
   saveFile: (file: { filename: string; content: string }): Promise<{ saved: boolean; path?: string }> =>
     ipcRenderer.invoke('file:saveText', file),
@@ -83,15 +85,16 @@ const electronAPI = {
     openKDS: () => ipcRenderer.invoke('window:openKDS')
   },
   print: {
-    receipt: (html: string, options?: { deviceName?: string | null; silent?: boolean }) =>
+    receipt: (html: string, options?: PrintHtmlOptions): Promise<void> =>
       ipcRenderer.invoke('print:receipt', html, options),
-    kitchen: (html: string, options?: { deviceName?: string | null; silent?: boolean }) =>
+    kitchen: (html: string, options?: PrintHtmlOptions): Promise<void> =>
       ipcRenderer.invoke('print:kitchen', html, options),
+    report: (html: string): Promise<void> => ipcRenderer.invoke('print:report', html),
     getPrinters: () => ipcRenderer.invoke('print:getPrinters'),
     getPreferredPrinter: (role?: 'receipt' | 'kitchen'): Promise<string | null> =>
       ipcRenderer.invoke('print:getPreferredPrinter', role),
-    setPreferredPrinter: (name: string | null, role?: 'receipt' | 'kitchen'): Promise<string | null> =>
-      ipcRenderer.invoke('print:setPreferredPrinter', name, role),
+    setPreferredPrinter: (name: string | null, role?: 'receipt' | 'kitchen', media?: PrinterMedia): Promise<string | null> =>
+      ipcRenderer.invoke('print:setPreferredPrinter', name, role, media),
     getPreferredPrinters: (): Promise<{ receipt: string | null; kitchen: string | null }> =>
       ipcRenderer.invoke('print:getPreferredPrinters'),
   },

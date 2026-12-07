@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto'
 import { safeStorage, app } from 'electron'
 import { copyFileSync, existsSync, mkdirSync } from 'fs'
 import { dirname, join } from 'path'
+import type { PrinterMedia } from '../../../src/lib/print/options'
 
 interface TokenPair {
   accessToken: string
@@ -20,6 +21,7 @@ const KEYS = {
   CACHED_USER: 'cachedUser',
   PREFERRED_PRINTER: 'preferredPrinterName',
   PREFERRED_KITCHEN_PRINTER: 'preferredKitchenPrinterName',
+  PRINTER_MEDIA: 'printerMediaByQueue',
 } as const
 
 export type PrinterRole = 'receipt' | 'kitchen'
@@ -148,6 +150,22 @@ export function getPreferredPrinters(): { receipt: string | null; kitchen: strin
     receipt: readPrinterName(KEYS.PREFERRED_PRINTER),
     kitchen: readPrinterName(KEYS.PREFERRED_KITCHEN_PRINTER),
   }
+}
+
+function printerMediaEntries(): Array<[string, PrinterMedia]> {
+  const value = getStore().get(KEYS.PRINTER_MEDIA)
+  return Array.isArray(value) ? value : []
+}
+
+export function getPrinterMedia(queue: string): PrinterMedia {
+  return new Map(printerMediaEntries()).get(queue) ?? 'auto'
+}
+
+export function savePrinterMedia(queue: string, media: PrinterMedia): void {
+  const entries = new Map(printerMediaEntries())
+  if (media === 'auto') entries.delete(queue)
+  else entries.set(queue, media)
+  getStore().set(KEYS.PRINTER_MEDIA, [...entries])
 }
 
 function looksLikeJwt(value: string): boolean {

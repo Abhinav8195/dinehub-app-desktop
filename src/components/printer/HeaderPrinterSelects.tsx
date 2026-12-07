@@ -60,7 +60,7 @@ export function HeaderPrinterSelects() {
             : lastError && !connected
               ? lastError
               : connected
-                ? `${label} — click to change`
+                ? `${label} · Printer queue detected. Use Test print to check paper output.`
                 : 'No printer saved — click to connect'}
         </TooltipContent>
       </Tooltip>

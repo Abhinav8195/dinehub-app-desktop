@@ -4,7 +4,7 @@ import {
   clearTokens, getCachedUser, getTenantSlug, setTenantSlug, getDeviceId
 } from '../store/secureStore'
 import { getMainWindow } from '../window'
-import { printHtmlDocument } from '../print-html'
+import { printHtmlDocument, type PrintHtmlOptions } from '../print-html'
 
 export function registerAuthIpcHandlers(): void {
   ipcMain.handle('auth:clearTokens', () => clearTokens())
@@ -17,8 +17,8 @@ export function registerAuthIpcHandlers(): void {
     shell.openExternal(url)
   })
 
-  ipcMain.handle('print:receiptHtml', async (_, html: string, options?: { deviceName?: string | null; silent?: boolean }) => {
-    await printHtmlDocument(html, 'receipt', options ?? {})
+  ipcMain.handle('print:receiptHtml', async (_, html: string, options?: PrintHtmlOptions) => {
+    await printHtmlDocument(html, 'receipt', options, getMainWindow() ?? undefined)
   })
 
   ipcMain.handle('log:apiError', (_, error: { message: string; path?: string; statusCode?: number }) => {

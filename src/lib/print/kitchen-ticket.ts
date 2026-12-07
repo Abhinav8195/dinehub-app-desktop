@@ -14,6 +14,7 @@ export type KitchenPaperSize = '58mm' | '80mm' | 'custom'
 export interface KitchenTicketItem {
   quantity: number
   name: string
+  price?: number
   variantName?: string | null
   modifiers: Array<{ name: string; price: number }>
   notes?: string | null
@@ -69,6 +70,7 @@ function buildStyles(options: KitchenTicketOptions): string {
     html, body { margin: 0; padding: 0; background: #fff; color: #000; }
     body {
       width: ${width}mm;
+      max-width: 100%;
       font-family: "Courier New", "Lucida Console", monospace;
       font-size: ${fs}px;
       line-height: ${ls};
@@ -148,7 +150,7 @@ function itemRows(options: KitchenTicketOptions, items: KitchenTicketItem[]): st
           ${mods ? `<div class="item-mod">${mods}</div>` : ''}
           ${note ? `<div class="item-note">${note}</div>` : ''}
         </td>
-        <td class="total">${money(item.quantity * item.price)}</td>
+        <td class="total">${item.price === undefined ? '—' : money(item.quantity * item.price)}</td>
       </tr>
     `
   }).join('')
@@ -166,7 +168,6 @@ export function buildKitchenTicketHtml(data: KitchenTicketData, options: Kitchen
   const badge = options.isSample
     ? '<div class="center sample-badge">SAMPLE DATA</div>'
     : ''
-  const itemPrice = (item: KitchenTicketItem) => item.price
   return `<!doctype html><html><head><meta charset="utf-8"><title>Kitchen Ticket ${escapeHtml(data.orderNumber)}</title>
   <style>${buildStyles(options)}</style></head><body><div class="ticket">
     ${restaurantHeader(options, data)}
@@ -226,7 +227,8 @@ export function buildKitchenTicketText(data: KitchenTicketData, options: Kitchen
   lines.push(hr())
   for (const item of data.items) {
     const name = `${item.quantity}x ${escapePlain(item.name)}${item.variantName ? ` (${escapePlain(item.variantName)})` : ''}`
-    lines.push(pad(name.slice(0, Math.floor(width * 0.55)), Math.floor(width * 0.55)) + right(money(item.quantity * item.price), Math.ceil(width * 0.3) - 5))
+    const total = item.price === undefined ? '—' : money(item.quantity * item.price)
+    lines.push(pad(name.slice(0, Math.floor(width * 0.55)), Math.floor(width * 0.55)) + right(total, Math.ceil(width * 0.3) - 5))
     if (options.showModifiers && item.modifiers.length) {
       lines.push('    ' + item.modifiers.map((m) => `+${escapePlain(m.name)}`).join(', ').slice(0, width - 4))
     }

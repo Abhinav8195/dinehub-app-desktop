@@ -23,6 +23,7 @@ import { ordersApi } from '@/api/orders.api'
 import { reportsApi } from '@/api/reports.api'
 import type { PosOrder } from '@/api/types/pos.types'
 import { formatCurrency, formatDateTime, cn } from '@/lib/utils'
+import { printReportHtml } from '@/lib/print/print-jobs'
 import { getDateRange, labelize, normalize, toLocalYmd, type DatePreset } from '@/features/orders/order-utils'
 import { aggregateSales, groupRevenue } from '@/features/orders/sales-utils'
 import { OrderStatusBadge } from '@/features/orders/components/OrderStatusBadge'
@@ -226,15 +227,16 @@ export default function ReportsPage() {
   }
 
   const printReport = () => {
-    const title = `${activeMeta?.label ?? 'Report'} · ${rangeLabel}`
+    const escapeText = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    const title = escapeText(`${activeMeta?.label ?? 'Report'} · ${rangeLabel}`)
     let body = ''
     if (kind === 'item' || kind === 'category') {
       body = itemGroups.map((g) => `
-        <h3 style="margin:12px 0 4px;background:#f3f4f6;padding:6px 8px">${g.category}
+        <h3 style="margin:12px 0 4px;background:#f3f4f6;padding:6px 8px">${escapeText(g.category)}
           <span style="float:right">${g.quantity} · ${formatCurrency(g.total)}</span></h3>
         <table width="100%" cellpadding="4" cellspacing="0" style="border-collapse:collapse;font-size:12px">
           <tr style="border-bottom:1px solid #ddd"><th align="left">Item</th><th align="right">Qty</th><th align="right">Rate</th><th align="right">Total</th></tr>
-          ${g.items.map((i) => `<tr style="border-bottom:1px solid #eee"><td>${i.name}</td><td align="right">${i.quantity}</td><td align="right">${formatCurrency(i.rate)}</td><td align="right">${formatCurrency(i.total)}</td></tr>`).join('')}
+          ${g.items.map((i) => `<tr style="border-bottom:1px solid #eee"><td>${escapeText(i.name)}</td><td align="right">${i.quantity}</td><td align="right">${formatCurrency(i.rate)}</td><td align="right">${formatCurrency(i.total)}</td></tr>`).join('')}
           <tr><td><b>Sub Total</b></td><td align="right"><b>${g.quantity}</b></td><td></td><td align="right"><b>${formatCurrency(g.total)}</b></td></tr>
         </table>`).join('')
       body += `<p style="margin-top:16px;font-weight:700">Grand Total: ${totals.quantity} items · ${formatCurrency(totals.total)}</p>`
@@ -246,20 +248,17 @@ export default function ReportsPage() {
               : []
       body = `<table width="100%" cellpadding="6" style="border-collapse:collapse;font-size:12px">
         <tr style="border-bottom:1px solid #ddd"><th align="left">Name</th><th align="right">Qty/Orders</th><th align="right">Total</th></tr>
-        ${rows.map((r) => `<tr style="border-bottom:1px solid #eee"><td>${r.label}</td><td align="right">${r.orders ?? r.quantity}</td><td align="right">${formatCurrency(r.total)}</td></tr>`).join('')}
+        ${rows.map((r) => `<tr style="border-bottom:1px solid #eee"><td>${escapeText(r.label)}</td><td align="right">${r.orders ?? r.quantity}</td><td align="right">${formatCurrency(r.total)}</td></tr>`).join('')}
       </table>`
     }
     const html = `<!doctype html><html><head><title>${title}</title></head><body style="font-family:system-ui;padding:24px">
       <h1 style="margin:0 0 4px;font-size:18px">${title}</h1>
       <p style="color:#666;margin:0 0 16px">DiningHub Report</p>${body}
-      <script>window.onload=()=>window.print()</script></body></html>`
-    const w = window.open('', '_blank', 'noopener,noreferrer,width=900,height=700')
-    if (!w) {
-      toast.error('Allow pop-ups to print')
-      return
-    }
-    w.document.write(html)
-    w.document.close()
+      </body></html>`
+    void printReportHtml(html).catch((error) => {
+      if (error instanceof Error && error.message.endsWith('Print cancelled')) return
+      toast.error(error instanceof Error ? error.message : 'Report print failed')
+    })
   }
 
   const exportServer = async (format: 'csv' | 'xlsx' | 'pdf') => {

@@ -1,3 +1,5 @@
+import { printViaFrame } from '@/lib/print/print-jobs'
+
 const API_BASE = (import.meta.env.VITE_API_URL || 'https://dininghub.in/api/v1').replace(/\/$/, '')
 const ACCESS = 'dinehub.web.access'
 const REFRESH = 'dinehub.web.refresh'
@@ -328,7 +330,7 @@ export function installBrowserBridge() {
     getDeviceId: async () => deviceId(),
     getAppVersion: async () => 'web',
     openExternal: async (url: string) => { window.open(url, '_blank', 'noopener,noreferrer') },
-    printReceipt: async (html: string) => { const popup=window.open('', '_blank'); if(popup){popup.document.write(html);popup.document.close();popup.print()} },
+    printReceipt: (html: string) => printViaFrame(html, 'Receipt'),
     saveFile: async ({ filename, content }: any) => download(filename, content, 'text/plain'),
     saveBytes: async ({ filename, bytes, contentType }: any) => download(filename, bytes, contentType),
     updates: { getStatus: async () => ({ state: 'idle' }), check: async () => ({ state: 'idle' }), install: async () => false, onStatus: noopUnsubscribe },
@@ -353,22 +355,9 @@ export function installBrowserBridge() {
     },
     window: { minimize: async () => undefined, maximize: async () => undefined, close: async () => undefined, openPOS: async () => undefined, openKDS: async () => undefined },
     print: {
-      receipt: async (html: string) => {
-        const popup = window.open('', '_blank')
-        if (!popup) throw new Error('Allow pop-ups to print')
-        popup.document.write(html)
-        popup.document.close()
-        popup.document.title = 'Receipt'
-        popup.print()
-      },
-      kitchen: async (html: string) => {
-        const popup = window.open('', '_blank')
-        if (!popup) throw new Error('Allow pop-ups to print')
-        popup.document.write(html)
-        popup.document.close()
-        popup.document.title = 'KOT — Kitchen'
-        popup.print()
-      },
+      receipt: (html: string) => printViaFrame(html, 'Receipt'),
+      kitchen: (html: string) => printViaFrame(html, 'Kitchen ticket'),
+      report: (html: string) => printViaFrame(html, 'DiningHub Report'),
       getPrinters: async () => [],
       getPreferredPrinter: async (role?: 'receipt' | 'kitchen') => {
         const key = role === 'kitchen' ? 'dinehub-preferred-kitchen-printer' : 'dinehub-preferred-printer'

@@ -40,7 +40,8 @@ describe('10 product fixes — source + logic validation', () => {
     expect(topbar).not.toMatch(/CircleDollarSign/)
     expect(topbar).toContain('usePrinterStatus')
     expect(topbar).toContain('useOnlineStatus')
-    expect(topbar).toContain('Printer connected')
+    expect(topbar).toContain('HeaderPrinterSelects')
+    expect(read('src/components/printer/HeaderPrinterSelects.tsx')).toContain('Printer queue detected')
     expect(topbar).toContain('Realtime')
   })
 

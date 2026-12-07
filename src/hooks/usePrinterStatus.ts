@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
+import type { PrinterMedia } from '@/lib/print/options'
 
 export type PrinterStatus = 'checking' | 'connected' | 'offline'
 export type PrinterRole = 'receipt' | 'kitchen'
@@ -11,6 +12,7 @@ export type SystemPrinter = {
   preferred?: boolean
   preferredReceipt?: boolean
   preferredKitchen?: boolean
+  media?: PrinterMedia
 }
 
 type PrinterSnapshot = {
@@ -197,18 +199,18 @@ export function usePrinterStatus(_pollMs = 60_000) {
     await refreshPrinterStore(true)
   }, [])
 
-  const setPreferredPrinter = useCallback(async (name: string | null, role: PrinterRole = 'receipt') => {
+  const setPreferredPrinter = useCallback(async (name: string | null, role: PrinterRole = 'receipt', media?: PrinterMedia) => {
     if (!window.electronAPI?.print?.setPreferredPrinter) {
       throw new Error('Printer connect is only available in the DiningHub desktop app')
     }
     const current = role === 'kitchen' ? snapshot.kitchenPrinterName : snapshot.receiptPrinterName
     const next = name?.trim() || null
     // Avoid redundant writes/toasts when the same printer is already saved.
-    if ((current || null) === next) {
+    if ((current || null) === next && media === undefined) {
       await refreshPrinterStore(true)
       return next
     }
-    const saved = await window.electronAPI.print.setPreferredPrinter(name, role)
+    const saved = await window.electronAPI.print.setPreferredPrinter(name, role, media)
     await refreshPrinterStore(true)
     return saved
   }, [])

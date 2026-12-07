@@ -18,7 +18,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ordersApi } from '@/api/orders.api'
 import { branchesApi } from '@/api/phase1.api'
-import { settingsApi } from '@/api/settings.api'
+import { settingsApi, type RestaurantSettings } from '@/api/settings.api'
 import type { PosOrder } from '@/api/types/pos.types'
 import { buildReceiptHtml } from '@/lib/print/receipt'
 import { printReceiptHtml } from '@/lib/print/print-jobs'
@@ -39,9 +39,8 @@ function useDebouncedValue<T>(value: T, delay = 350) {
   return debounced
 }
 
-async function printOrderReceipt(order: PosOrder) {
-  const restaurant = await settingsApi.getRestaurant().catch(() => ({} as Awaited<ReturnType<typeof settingsApi.getRestaurant>>))
-  const html = buildReceiptHtml({
+function buildOrderReceipt(order: PosOrder, restaurant: RestaurantSettings = {}) {
+  return buildReceiptHtml({
     orderNumber: order.orderNumber,
     restaurant: {
       name: restaurant.name,
@@ -73,14 +72,18 @@ async function printOrderReceipt(order: PosOrder) {
     footerText: typeof restaurant.receiptFooter === 'string' ? restaurant.receiptFooter : undefined,
     date: order.createdAt,
   })
-  await printReceiptHtml(html)
 }
 
 export default function OrdersPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
-  const [printError, setPrintError] = useState<string | null>(null)
+  const [printError, setPrintError] = useState<{ message: string; order: PosOrder } | null>(null)
+  const { data: restaurant } = useQuery({
+    queryKey: ['settings', 'restaurant'],
+    queryFn: settingsApi.getRestaurant,
+    staleTime: 60_000,
+  })
   const [connectPrinterOpen, setConnectPrinterOpen] = useState(false)
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search)
@@ -225,18 +228,19 @@ export default function OrdersPage() {
     onError: (error: Error) => toast.error(error.message || 'Unable to delete the order'),
   })
 
-  const handlePrint = async (order: PosOrder) => {
+  const handlePrint = async (order: PosOrder, silent = true) => {
     if (printingId) return
     setPrintingId(order.id)
     setPrintError(null)
     try {
-      await printOrderReceipt(order)
+      await printReceiptHtml(buildOrderReceipt(order, restaurant), { silent })
       toast.success(`Receipt for ${order.orderNumber} sent to printer`)
     } catch (error) {
       const message = error instanceof Error && error.message.trim()
         ? error.message
         : 'Unable to print receipt. Check the printer or reconnect it from the header.'
-      setPrintError(message)
+      if (!silent && message.endsWith('Print cancelled')) return
+      setPrintError({ message, order })
       toast.error(message)
     } finally {
       setPrintingId(null)
@@ -366,7 +370,7 @@ export default function OrdersPage() {
                   <Button variant="ghost" size="sm" onClick={() => openOrderDetails(order)} aria-label={`View order ${order.orderNumber}`}>
                     <Eye className="mr-1.5 h-4 w-4" /> View
                   </Button>
-                  <Button variant="ghost" size="sm" disabled={printingId === order.id} onClick={() => handlePrint(order)} aria-label={`Print order ${order.orderNumber}`}>
+                  <Button variant="ghost" size="sm" disabled={Boolean(printingId)} onClick={() => handlePrint(order)} aria-label={`Print order ${order.orderNumber}`}>
                     <Printer className="mr-1.5 h-4 w-4" /> {printingId === order.id ? 'Printing…' : 'Print'}
                   </Button>
                   <Button
@@ -397,12 +401,15 @@ export default function OrdersPage() {
               Print failed
             </DialogTitle>
             <DialogDescription className="text-left text-sm text-foreground">
-              {printError}
+              {printError?.message}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:justify-end">
             <Button type="button" variant="outline" onClick={() => setPrintError(null)}>
               Close
+            </Button>
+            <Button type="button" variant="outline" onClick={() => { if (printError) void handlePrint(printError.order, false) }}>
+              Open print dialog
             </Button>
             <Button type="button" onClick={() => { setPrintError(null); setConnectPrinterOpen(true) }}>
               <Printer className="mr-2 h-4 w-4" />

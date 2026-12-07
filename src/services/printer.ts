@@ -18,43 +18,17 @@
 
 import { buildKitchenTicketHtml, type KitchenTicketData, type KitchenTicketOptions } from '@/lib/print/kitchen-ticket'
 import { buildKitchenTicketText } from '@/lib/print/kitchen-ticket'
+import { printKotReceiptHtml, printReceiptHtml, type PrintJobOptions } from '@/lib/print/print-jobs'
 
 export type PrintKind = 'kitchen' | 'receipt'
 
-export interface PrintTicketOptions {
-  /** Target OS printer name. Omit = use the system default printer. */
-  deviceName?: string
-  copies?: number
+export interface PrintTicketOptions extends PrintJobOptions {
   kind: PrintKind
 }
 
-function getElectronAPI() {
-  return typeof window !== 'undefined' ? (window as any).electronAPI : undefined
-}
-
-/** Send already-rendered ticket HTML to the physical printer via Electron IPC. */
-export async function printTicketHtml(html: string, options: PrintTicketOptions): Promise<void> {
-  if (!html.trim()) throw new Error('Nothing to print')
-  const electronAPI = getElectronAPI()
-  const channel = options.kind === 'receipt' ? 'printReceipt' : `print.${options.kind}`
-
-  try {
-    const printOpts = {
-      ...(options.deviceName ? { deviceName: options.deviceName } : {}),
-    }
-    if (electronAPI?.print?.[options.kind]) {
-      await electronAPI.print[options.kind](html, printOpts)
-      return
-    }
-    if (electronAPI?.printReceipt) {
-      await electronAPI.printReceipt(html, printOpts)
-      return
-    }
-  } catch (error) {
-    console.warn('[printer] Electron IPC failed', error)
-    throw error instanceof Error ? error : new Error('Thermal print failed')
-  }
-  throw new Error('Desktop printing is unavailable in this environment')
+/** Send already-rendered ticket HTML through the shared print path. */
+export function printTicketHtml(html: string, { kind, ...options }: PrintTicketOptions): Promise<void> {
+  return kind === 'kitchen' ? printKotReceiptHtml(html, options) : printReceiptHtml(html, options)
 }
 
 /** Render a kitchen ticket using the same logic as the print preview (shared template). */

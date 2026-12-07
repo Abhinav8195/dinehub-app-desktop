@@ -6,12 +6,14 @@ import { getMainWindow } from '../window'
 import { checkForAppUpdates, getUpdateStatus, installDownloadedUpdate } from '../updater'
 import { registerAuthIpcHandlers } from './auth'
 import { listSystemPrinters, printHtmlDocument, type PrintHtmlOptions } from '../print-html'
+import type { PrinterMedia } from '../../../src/lib/print/options'
 import {
   getPreferredPrinterForRole,
   getPreferredPrinterName,
   getPreferredPrinters,
   setPreferredPrinterForRole,
   setPreferredPrinterName,
+  savePrinterMedia,
   type PrinterRole,
 } from '../store/secureStore'
 import { requestDineHubTransport, session, uploadMenuImage, type ApiRequest, type MenuImageUpload } from '../api/dinehubClient'
@@ -150,12 +152,16 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('window:openPOS', () => openSecondaryWindow('/app/pos', 'POS'))
   ipcMain.handle('window:openKDS', () => openSecondaryWindow('/app/kitchen', 'Kitchen', true))
 
-  ipcMain.handle('print:receipt', async (_, html: string, options?: PrintHtmlOptions) => {
-    await printHtmlDocument(html, 'receipt', options ?? {})
+  ipcMain.handle('print:receipt', async (event, html: string, options?: PrintHtmlOptions) => {
+    await printHtmlDocument(html, 'receipt', options, BrowserWindow.fromWebContents(event.sender) ?? undefined)
   })
 
-  ipcMain.handle('print:kitchen', async (_, html: string, options?: PrintHtmlOptions) => {
-    await printHtmlDocument(html, 'kitchen', options ?? {})
+  ipcMain.handle('print:kitchen', async (event, html: string, options?: PrintHtmlOptions) => {
+    await printHtmlDocument(html, 'kitchen', options, BrowserWindow.fromWebContents(event.sender) ?? undefined)
+  })
+
+  ipcMain.handle('print:report', async (event, html: string) => {
+    await printHtmlDocument(html, 'report', {}, BrowserWindow.fromWebContents(event.sender) ?? undefined)
   })
 
   ipcMain.handle('print:getPrinters', async () => listSystemPrinters())
@@ -165,7 +171,10 @@ export function registerIpcHandlers(): void {
     return getPreferredPrinterName()
   })
 
-  ipcMain.handle('print:setPreferredPrinter', (_e, name: string | null, role?: PrinterRole) => {
+  ipcMain.handle('print:setPreferredPrinter', (_e, name: string | null, role?: PrinterRole, media?: PrinterMedia) => {
+    if (typeof name === 'string' && name.trim() && media && ['auto', 'sheet', '58mm', '80mm'].includes(media)) {
+      savePrinterMedia(name.trim(), media)
+    }
     if (role === 'kitchen' || role === 'receipt') {
       return setPreferredPrinterForRole(role, typeof name === 'string' ? name : null)
     }
