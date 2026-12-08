@@ -1,4 +1,4 @@
-import { ChefHat, Minus, Pause, Plus, Printer, Receipt, Save, Smartphone, StickyNote, X } from 'lucide-react'
+import { ChefHat, Pause, Printer, Receipt, Save, Smartphone, StickyNote, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -144,17 +144,19 @@ export function PosCartPanel({
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center justify-center gap-0.5">
-                      <Button
+                    <div className="flex items-center justify-center gap-0.5 rounded border bg-background">
+                      <button
                         type="button"
-                        variant="outline"
-                        size="icon"
-                        className="h-6 w-6 shrink-0"
+                        aria-label="Decrease quantity"
+                        className="h-6 w-6 shrink-0 text-sm font-bold disabled:opacity-30"
                         disabled={sent}
-                        onClick={() => onQuantity(item.lineKey, Math.max(1, item.quantity - 1))}
+                        onClick={() => {
+                          if (item.quantity <= 1) onRemove(item.lineKey)
+                          else onQuantity(item.lineKey, item.quantity - 1)
+                        }}
                       >
-                        <Minus className="h-2.5 w-2.5" />
-                      </Button>
+                        −
+                      </button>
                       <Input
                         type="number"
                         min={1}
@@ -171,18 +173,17 @@ export function PosCartPanel({
                         onBlur={(e) => {
                           if (!e.target.value || Number(e.target.value) < 1) onQuantity(item.lineKey, 1)
                         }}
-                        className="h-6 w-9 px-0.5 text-center text-[11px] font-semibold [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none disabled:opacity-60"
+                        className="h-6 w-9 border-0 px-0.5 text-center text-[11px] font-semibold shadow-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none disabled:opacity-60"
                       />
-                      <Button
+                      <button
                         type="button"
-                        variant="outline"
-                        size="icon"
-                        className="h-6 w-6 shrink-0"
+                        aria-label="Increase quantity"
+                        className="h-6 w-6 shrink-0 text-sm font-bold text-primary disabled:opacity-30"
                         disabled={sent}
                         onClick={() => onQuantity(item.lineKey, Math.min(999, item.quantity + 1))}
                       >
-                        <Plus className="h-2.5 w-2.5" />
-                      </Button>
+                        +
+                      </button>
                     </div>
                     <p className="pt-0.5 text-right text-[11px] font-semibold leading-none">
                       {formatCurrency(item.price * item.quantity)}

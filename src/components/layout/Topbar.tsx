@@ -3,8 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Bell, ChevronDown, Moon, Sun,
-  Plus, Lock, Clock, Radio, Wifi, WifiOff
+  ALargeSmall, Bell, ChevronDown, Moon, Sun,
+  Plus, Lock, Clock, Radio, Wifi, WifiOff,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { connectSocket, getSocketConnectionState, onSocketConnectionState } from '@/lib/socket'
@@ -35,6 +35,8 @@ import type { RootState } from '@/store'
 interface TopbarProps {
   onCloseShift?: () => void
 }
+
+const TEXT_SCALE_KEY = 'dinehub:ui-text-scale'
 
 export function Topbar({ onCloseShift }: TopbarProps) {
   const navigate = useNavigate()
@@ -107,17 +109,108 @@ export function Topbar({ onCloseShift }: TopbarProps) {
   const selectedBranch = branchList.find((b) => String(b.id) === selectedBranchId && b.isActive !== false)
   const activeBranches = branchList.filter((branch) => branch.isActive !== false)
 
+  const [textScale, setTextScale] = useState(() => {
+    try {
+      const raw = Number(localStorage.getItem(TEXT_SCALE_KEY))
+      if (Number.isFinite(raw) && raw >= 85 && raw <= 130) return Math.round(raw / 5) * 5
+    } catch { /* ignore */ }
+    return 100
+  })
+
+  useEffect(() => {
+    const pct = Math.min(130, Math.max(85, textScale))
+    document.documentElement.style.fontSize = `${(16 * pct) / 100}px`
+    try { localStorage.setItem(TEXT_SCALE_KEY, String(pct)) } catch { /* ignore */ }
+  }, [textScale])
+
+  const bumpTextScale = (delta: number) => {
+    setTextScale((prev) => Math.min(130, Math.max(85, prev + delta)))
+  }
+
   return (
     <TooltipProvider>
-      <header className="flex h-16 items-center justify-between gap-2 border-b bg-background/80 backdrop-blur-md px-3 xl:px-6 shrink-0">
-        <div className="hidden min-w-0 items-center gap-4 xl:flex">
+      <header className="flex h-16 shrink-0 items-center justify-between gap-2 overflow-hidden border-b bg-background/80 px-3 backdrop-blur-md xl:px-6">
+        <div className="hidden min-w-0 flex-1 items-center gap-4 overflow-hidden xl:flex">
           <Breadcrumb />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <HeaderPrinterSelects />
 
-          <div className="hidden lg:flex items-center gap-1.5 mr-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9 gap-1.5 px-2"
+                aria-label={`Text size ${textScale}%`}
+              >
+                <ALargeSmall className="h-4 w-4" />
+                <span className="hidden text-xs font-semibold tabular-nums sm:inline">{textScale}%</span>
+                <ChevronDown className="h-3 w-3 text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuLabel>Text size</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 w-8 p-0 text-base font-bold"
+                  aria-label="Decrease text size"
+                  disabled={textScale <= 85}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    bumpTextScale(-5)
+                  }}
+                >
+                  −
+                </Button>
+                <span className="text-sm font-semibold tabular-nums">{textScale}%</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 w-8 p-0 text-base font-bold"
+                  aria-label="Increase text size"
+                  disabled={textScale >= 130}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    bumpTextScale(5)
+                  }}
+                >
+                  +
+                </Button>
+              </div>
+              <DropdownMenuSeparator />
+              {[85, 90, 100, 110, 120, 130].map((pct) => (
+                <DropdownMenuItem
+                  key={pct}
+                  className={textScale === pct ? 'bg-accent' : undefined}
+                  onSelect={(e) => {
+                    e.preventDefault()
+                    setTextScale(pct)
+                  }}
+                >
+                  {pct === 100 ? 'Default (100%)' : `${pct}%`}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={(e) => {
+                  e.preventDefault()
+                  setTextScale(100)
+                }}
+              >
+                Reset to 100%
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <div className="mr-1 hidden items-center gap-1.5 lg:flex">
             <Tooltip>
               <TooltipTrigger asChild>
                 <div

@@ -1,5 +1,5 @@
 import {
-  Armchair, CheckCircle2, Minus, Pause, Plus, Receipt, RotateCcw, Search, Star, Trash2,
+  Armchair, CheckCircle2, Pause, Receipt, RotateCcw, Search, Star, Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -222,7 +222,10 @@ export function PosNormalLayout({
         <div className="min-h-0 flex-1 overflow-y-auto p-2.5 xl:p-4">
           <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 xl:gap-3">
             {catalogView === 'combos'
-              ? combos.map((combo) => (
+              ? combos.map((combo) => {
+                  const lineKey = `combo:${combo.id}`
+                  const qty = cart.find((line) => line.lineKey === lineKey)?.quantity ?? 0
+                  return (
                   <div
                     key={combo.id}
                     className="relative flex flex-col overflow-hidden rounded-2xl border bg-card transition-all hover:border-primary/30 hover:shadow-elevated"
@@ -244,25 +247,44 @@ export function PosNormalLayout({
                         {combo.items.map((entry) => `${entry.quantity}× ${entry.menuItem?.name ?? 'item'}`).join(', ')}
                       </p>
                       <p className="mt-2 text-base font-bold text-primary">{formatCurrency(combo.price)}</p>
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="mt-auto w-full"
-                        disabled={!canAddItems}
-                        onClick={() => {
-                          if (!canAddItems) {
-                            toast.error('Please select a table before adding items')
-                            return
-                          }
-                          onAddCombo(combo)
-                        }}
-                      >
-                        Add Combo
-                      </Button>
+                      <div className="mt-auto flex items-center justify-center gap-0.5 rounded-md border bg-background">
+                        <button
+                          type="button"
+                          className="h-8 w-8 text-base font-bold disabled:opacity-30"
+                          disabled={!canAddItems || qty <= 0}
+                          onClick={() => {
+                            if (qty <= 1) onRemove(lineKey)
+                            else onQuantity(lineKey, qty - 1)
+                          }}
+                        >
+                          −
+                        </button>
+                        <span className="w-8 text-center text-sm font-bold tabular-nums">{qty}</span>
+                        <button
+                          type="button"
+                          className="h-8 w-8 text-base font-bold text-primary disabled:opacity-30"
+                          disabled={!canAddItems}
+                          onClick={() => {
+                            if (!canAddItems) {
+                              toast.error('Please select a table before adding items')
+                              return
+                            }
+                            onAddCombo(combo)
+                          }}
+                        >
+                          +
+                        </button>
+                      </div>
                     </div>
                   </div>
-                ))
-              : items.map((item) => (
+                  )
+                })
+              : items.map((item) => {
+                  const aggregateKey = `menu:${item.id}:`
+                  const qty = cart
+                    .filter((line) => line.menuItemId === item.id || line.lineKey.startsWith(aggregateKey))
+                    .reduce((sum, line) => sum + line.quantity, 0)
+                  return (
                   <div
                     key={item.id}
                     className="relative flex flex-col overflow-hidden rounded-2xl border bg-card transition-all hover:border-primary/30 hover:shadow-elevated"
@@ -296,18 +318,37 @@ export function PosNormalLayout({
                           ? `Starting from ${formatCurrency(Math.min(...item.variants.filter((variant) => variant.isAvailable).map(effectiveVariantPrice)))}`
                           : formatCurrency(item.price)}
                       </p>
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="mt-3 w-full"
-                        disabled={!canAddItems}
-                        onClick={() => onAddItem(item)}
-                      >
-                        Add to Cart
-                      </Button>
+                      <div className="mt-3 flex items-center justify-center gap-0.5 rounded-md border bg-background">
+                        <button
+                          type="button"
+                          className="h-8 w-8 text-base font-bold disabled:opacity-30"
+                          disabled={!canAddItems || qty <= 0}
+                          onClick={() => {
+                            const matches = cart.filter(
+                              (line) => line.menuItemId === item.id || line.lineKey.startsWith(aggregateKey),
+                            )
+                            const line = matches[matches.length - 1]
+                            if (!line) return
+                            if (line.quantity <= 1) onRemove(line.lineKey)
+                            else onQuantity(line.lineKey, line.quantity - 1)
+                          }}
+                        >
+                          −
+                        </button>
+                        <span className="w-8 text-center text-sm font-bold tabular-nums">{qty}</span>
+                        <button
+                          type="button"
+                          className="h-8 w-8 text-base font-bold text-primary disabled:opacity-30"
+                          disabled={!canAddItems}
+                          onClick={() => onAddItem(item)}
+                        >
+                          +
+                        </button>
+                      </div>
                     </div>
                   </div>
-                ))}
+                  )
+                })}
           </div>
         </div>
       </div>
@@ -355,26 +396,27 @@ export function PosNormalLayout({
                     <p className="text-sm font-semibold">{formatCurrency(item.price * item.quantity)}</p>
                   </div>
                   <div className="mt-2 flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <Button
+                    <div className="flex items-center gap-0.5 rounded-md border bg-background">
+                      <button
                         type="button"
-                        variant="outline"
-                        size="icon"
-                        className="h-7 w-7"
-                        onClick={() => onQuantity(item.lineKey, Math.max(1, item.quantity - 1))}
+                        aria-label="Decrease quantity"
+                        className="h-7 w-7 text-base font-bold"
+                        onClick={() => {
+                          if (item.quantity <= 1) onRemove(item.lineKey)
+                          else onQuantity(item.lineKey, item.quantity - 1)
+                        }}
                       >
-                        <Minus className="h-3 w-3" />
-                      </Button>
-                      <span className="w-6 text-center text-sm font-semibold">{item.quantity}</span>
-                      <Button
+                        −
+                      </button>
+                      <span className="w-7 text-center text-sm font-semibold tabular-nums">{item.quantity}</span>
+                      <button
                         type="button"
-                        variant="outline"
-                        size="icon"
-                        className="h-7 w-7"
+                        aria-label="Increase quantity"
+                        className="h-7 w-7 text-base font-bold text-primary"
                         onClick={() => onQuantity(item.lineKey, item.quantity + 1)}
                       >
-                        <Plus className="h-3 w-3" />
-                      </Button>
+                        +
+                      </button>
                     </div>
                     <button
                       type="button"

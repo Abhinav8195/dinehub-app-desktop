@@ -913,8 +913,38 @@ export default function POSPage() {
                 searchInputRef={searchInputRef}
                 shortCodeRef={shortCodeRef}
                 disabledAdd={!canAddItems}
+                qtyByLineKey={(() => {
+                  // Simple items use lineKey === `menu:{id}:`. Do not also aggregate
+                  // that same key or the menu card shows 2× the real cart qty.
+                  const map: Record<string, number> = {}
+                  for (const line of cart) {
+                    map[line.lineKey] = (map[line.lineKey] ?? 0) + line.quantity
+                    if (!line.menuItemId) continue
+                    const aggregateKey = `menu:${line.menuItemId}:`
+                    if (line.lineKey === aggregateKey) continue
+                    map[aggregateKey] = (map[aggregateKey] ?? 0) + line.quantity
+                  }
+                  return map
+                })()}
                 onAddItem={handleAddItem}
                 onAddCombo={handleAddCombo}
+                onDecreaseLine={(lineKey) => {
+                  let line = cart.find((entry) => entry.lineKey === lineKey)
+                  if (!line && /^menu:[^:]+:$/.test(lineKey)) {
+                    const menuItemId = lineKey.slice('menu:'.length, -1)
+                    const matches = cart.filter(
+                      (entry) => entry.menuItemId === menuItemId || entry.lineKey.startsWith(`menu:${menuItemId}:`),
+                    )
+                    line = matches[matches.length - 1]
+                  }
+                  if (!line) return
+                  if (kotSentKeys.includes(line.lineKey)) {
+                    toast.message('Already on KOT — edit from cart')
+                    return
+                  }
+                  if (line.quantity <= 1) dispatch(removeFromCart(line.lineKey))
+                  else dispatch(updateQuantity({ id: line.lineKey, quantity: line.quantity - 1 }))
+                }}
               />
 
               <PosCartPanel
