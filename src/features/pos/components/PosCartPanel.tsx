@@ -1,4 +1,4 @@
-import { ChefHat, Pause, Printer, Receipt, Save, Smartphone, StickyNote, X } from 'lucide-react'
+import { ChefHat, Pause, Printer, Receipt, Save, StickyNote, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -278,7 +278,7 @@ export function PosCartPanel({
         <div className="grid grid-cols-3 gap-1">
           <ActionBtn label="Save" shortcut="⌃S" icon={<Save className="h-3 w-3" />} disabled={actionsDisabled} onClick={onSave} tone="primary" />
           <ActionBtn label="Save & Print" shortcut="⌃P" icon={<Printer className="h-3 w-3" />} disabled={actionsDisabled} onClick={onSavePrint} tone="primary" />
-          <ActionBtn label="Save & eBill" icon={<Smartphone className="h-3 w-3" />} disabled={actionsDisabled} onClick={onSaveEbill} tone="primary" />
+          <ActionBtn label="Bill + KOT" icon={<Printer className="h-3 w-3" />} disabled={actionsDisabled} onClick={onSaveEbill} tone="primary" />
           <ActionBtn label="KOT" shortcut="⌃K" icon={<ChefHat className="h-3 w-3" />} disabled={kotDisabled ?? actionsDisabled} onClick={onKot} tone="muted" />
           <ActionBtn label="KOT & Print" icon={<ChefHat className="h-3 w-3" />} disabled={kotDisabled ?? actionsDisabled} onClick={onKotPrint} tone="muted" />
           <ActionBtn label="Hold" icon={<Pause className="h-3 w-3" />} disabled={actionsDisabled && !heldCount} onClick={onHold} tone="muted" />

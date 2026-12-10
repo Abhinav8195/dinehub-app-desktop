@@ -14,6 +14,7 @@ import { calculateTaxBreakdown, DEFAULT_TAX_SETTINGS } from '@/lib/tax'
 import { BRAND } from '@/constants/brand'
 import { buildReceiptHtml, buildKotReceiptHtml } from '@/lib/print/receipt'
 import { printKotReceiptHtml, printReceiptHtml } from '@/lib/print/print-jobs'
+import { buildKotHtml } from './lib/kot'
 import { menuApi } from '@/api/menu.api'
 import { combosApi } from '@/api/catalog.api'
 import { tablesApi } from '@/api/tables.api'
@@ -546,8 +547,6 @@ export default function POSPage() {
         ? `Offline order ${orderNumber} saved — ${formatCurrency(total)}`
         : `Paid · ${orderNumber} · ${formatCurrency(total)}${paidTableId ? ' · table free' : ''}`,
     )
-    if (checkoutEbill) toast.message('eBill: share receipt from Orders when SMS/WhatsApp is enabled')
-
     const finalSubtotal = serverOrder?.subtotal ?? cartSubtotal
     const finalTax = serverOrder
       ? serverOrder.gstAmount + serverOrder.sgstAmount + serverOrder.cgstAmount
@@ -558,6 +557,8 @@ export default function POSPage() {
     const taxSnapshot = taxSettings
     const discountSnapshot = discount
     const checkoutPrintSnapshot = checkoutPrint
+    // "Bill + KOT" mode: full customer bill + kitchen slip (items & qty only).
+    const printKitchenWithBill = checkoutEbill
 
     dispatch(addOrder({
       id: serverOrder?.id ?? orderNumber,
@@ -581,44 +582,71 @@ export default function POSPage() {
     setMarkedPaid(true)
     setQuickPay('CASH')
 
-    if (checkoutPrintSnapshot) {
-      const html = buildReceiptHtml({
-        orderNumber,
-        invoiceNumber: (serverOrder as (PosOrder & { invoiceNumber?: string }) | undefined)?.invoiceNumber,
-        restaurant: {
-          name: String(restaurant?.name || BRAND.name),
-          logoUrl: typeof restaurant?.logoUrl === 'string' ? restaurant.logoUrl : undefined,
-          showLogo: restaurant?.receiptLogoEnabled !== false,
-          address: typeof restaurant?.address === 'string' ? restaurant.address : undefined,
-          phone: typeof restaurant?.phone === 'string' ? restaurant.phone : undefined,
-          gstin: typeof restaurant?.gstin === 'string' ? restaurant.gstin : undefined,
-        },
-        customerName: serverOrder?.customer?.name || metaSnapshot.customerName || undefined,
-        table: serverOrder?.table?.label
-          || (paidTableId && tables.find((t) => t.id === paidTableId)
-            ? tableDisplayLabel(tables.find((t) => t.id === paidTableId)!)
-            : undefined),
-        orderType: orderType === 'dine-in' ? 'Dine In' : orderType === 'delivery' ? 'Delivery' : 'Pick Up',
-        items: cartSnapshot.map((i) => ({
-          name: `${i.name}${i.variantName ? ` (${i.variantName})` : ''}`,
-          qty: i.quantity,
-          price: i.price,
-        })),
-        subtotal: finalSubtotal,
-        taxes: serverOrder ? [
-          { name: 'GST', rate: taxSnapshot?.gstPercent, amount: serverOrder.gstAmount },
-          { name: 'SGST', rate: taxSnapshot?.sgstPercent, amount: serverOrder.sgstAmount },
-          { name: 'CGST', rate: taxSnapshot?.cgstPercent, amount: serverOrder.cgstAmount },
-        ].filter((tax) => tax.amount > 0) : [{ name: 'Tax', amount: finalTax }],
-        discount: (serverOrder?.discount ?? 0) + discountSnapshot,
-        total,
-        paymentMethod,
-        footerText: typeof restaurant?.receiptFooter === 'string' ? restaurant.receiptFooter : undefined,
-        date: serverOrder?.createdAt,
-      })
-      void printReceiptHtml(html).catch((error) => {
-        toast.error(error instanceof Error ? error.message : 'Receipt print failed — connect your thermal printer')
-      })
+    if (checkoutPrintSnapshot || printKitchenWithBill) {
+      const tableLabel = serverOrder?.table?.label
+        || (paidTableId && tables.find((t) => t.id === paidTableId)
+          ? tableDisplayLabel(tables.find((t) => t.id === paidTableId)!)
+          : undefined)
+      const orderTypeLabel = orderType === 'dine-in' ? 'Dine In' : orderType === 'delivery' ? 'Delivery' : 'Pick Up'
+
+      if (checkoutPrintSnapshot || printKitchenWithBill) {
+        const billHtml = buildReceiptHtml({
+          orderNumber,
+          invoiceNumber: (serverOrder as (PosOrder & { invoiceNumber?: string }) | undefined)?.invoiceNumber,
+          restaurant: {
+            name: String(restaurant?.name || BRAND.name),
+            logoUrl: typeof restaurant?.logoUrl === 'string' ? restaurant.logoUrl : undefined,
+            showLogo: restaurant?.receiptLogoEnabled !== false,
+            address: typeof restaurant?.address === 'string' ? restaurant.address : undefined,
+            phone: typeof restaurant?.phone === 'string' ? restaurant.phone : undefined,
+            gstin: typeof restaurant?.gstin === 'string' ? restaurant.gstin : undefined,
+          },
+          customerName: serverOrder?.customer?.name || metaSnapshot.customerName || undefined,
+          table: tableLabel,
+          orderType: orderTypeLabel,
+          items: cartSnapshot.map((i) => ({
+            name: `${i.name}${i.variantName ? ` (${i.variantName})` : ''}`,
+            qty: i.quantity,
+            price: i.price,
+          })),
+          subtotal: finalSubtotal,
+          taxes: serverOrder ? [
+            { name: 'GST', rate: taxSnapshot?.gstPercent, amount: serverOrder.gstAmount },
+            { name: 'SGST', rate: taxSnapshot?.sgstPercent, amount: serverOrder.sgstAmount },
+            { name: 'CGST', rate: taxSnapshot?.cgstPercent, amount: serverOrder.cgstAmount },
+          ].filter((tax) => tax.amount > 0) : [{ name: 'Tax', amount: finalTax }],
+          discount: (serverOrder?.discount ?? 0) + discountSnapshot,
+          total,
+          paymentMethod,
+          footerText: typeof restaurant?.receiptFooter === 'string' ? restaurant.receiptFooter : undefined,
+          date: serverOrder?.createdAt,
+        })
+        void printReceiptHtml(billHtml).catch((error) => {
+          toast.error(error instanceof Error ? error.message : 'Bill print failed — check printer')
+        })
+      }
+
+      if (printKitchenWithBill && cartSnapshot.length) {
+        const kitchenHtml = buildKotHtml({
+          orderLabel: orderNumber,
+          tableLabel,
+          orderType: orderTypeLabel,
+          guestCount: metaSnapshot.guestCount,
+          waiterName: metaSnapshot.waiterName || undefined,
+          restaurantName: String(restaurant?.name || BRAND.name),
+          items: cartSnapshot.map((i) => ({
+            name: i.name,
+            quantity: i.quantity,
+            variantName: i.variantName,
+            modifiers: i.modifiers,
+            notes: i.notes,
+          })),
+        })
+        void printKotReceiptHtml(kitchenHtml).catch((error) => {
+          toast.error(error instanceof Error ? error.message : 'Kitchen print failed — check kitchen printer')
+        })
+        toast.message('Printing customer bill + kitchen slip (items & qty)')
+      }
     }
 
     void (async () => {
